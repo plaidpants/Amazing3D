@@ -66,23 +66,23 @@ public class AmazingMazeData
     {
         // Flat ground
         //  rows cols walks burst turn  minMult loops
-        L( 5,  9, 10f, 999, 0.05f, 0.60f, 1, label: "First steps",
+        L( 5,  9, 40f, 999, 0.05f, 0.60f, 1, label: "First steps",
            intro: "Find your way from the dot to the square."),
-        L( 7,  7, 10f, 999, 0.05f, 0.60f, 2, label: "Square"),
+        L( 7,  7, 40f, 999, 0.05f, 0.60f, 2, label: "Square"),
 
         // Covered tunnels (ordinary)
-        L( 7, 11, 12f, 999, 0.05f, 0.60f, 2, normal: 2, crossN: 1, label: "Covered tunnels",
+        L( 7, 11, 40f, 999, 0.05f, 0.60f, 2, normal: 2, crossN: 1, label: "Covered tunnels",
            intro: "New: covered tunnels. Some are crossroads."),
-        L( 9,  9, 14f, 999, 0.05f, 0.60f, 2, normal: 3, crossN: 1, label: "More covered"),
-        L( 9, 13, 16f, 999, 0.08f, 0.65f, 2, normal: 3, crossN: 1, label: "Bigger"),
+        L( 9,  9, 40f, 999, 0.05f, 0.60f, 2, normal: 3, crossN: 1, label: "More covered"),
+        L( 9, 13, 40f, 999, 0.08f, 0.65f, 2, normal: 3, crossN: 1, label: "Bigger"),
 
         // Non-Euclidean crossings
-        L( 7, 11, 25f, 22, 0.10f, 0.75f, 2, bridge: 0.25f, span: 1, crossT: 1, normal: 2, label: "Strange tunnels",
+        L( 7, 11, 35f, 22, 0.10f, 0.75f, 2, bridge: 0.25f, span: 1, crossT: 1, normal: 2, label: "Strange tunnels",
            intro: "New: some tunnels cross a path without meeting it."),
-        L( 9,  9, 25f, 22, 0.10f, 0.75f, 2, bridge: 0.40f, span: 1, crossT: 1, normal: 2, label: "Square"),
-        L( 9, 13, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.50f, span: 2, crossT: 1, normal: 2, label: "Longer tunnels"),
-        L(11, 11, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.60f, span: 3, crossT: 1, normal: 2, label: "Square"),
-        L(11, 14, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.65f, span: 3, crossT: 1, normal: 3, label: "More tunnels"),
+        L( 9,  9, 35f, 22, 0.10f, 0.75f, 2, bridge: 0.40f, span: 1, crossT: 1, normal: 2, label: "Square"),
+        L( 9, 13, 35f, 22, 0.10f, 0.75f, 1, bridge: 0.50f, span: 2, crossT: 1, normal: 2, label: "Longer tunnels"),
+        L(11, 11, 35f, 22, 0.10f, 0.75f, 1, bridge: 0.60f, span: 3, crossT: 1, normal: 2, label: "Square"),
+        L(11, 14, 35f, 22, 0.10f, 0.75f, 1, bridge: 0.65f, span: 3, crossT: 1, normal: 3, label: "More tunnels"),
 
         // Upper walkways and straight ramps
         L( 9,  9, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.30f, span: 3, ramp: 0.015f, pressure: 0.05f, fallback: 0.15f, crossR: 1, normal: 2, label: "Upper walkways",
@@ -108,6 +108,9 @@ public class AmazingMazeData
     };
 
     public static int LevelCount => SKILL_CONFIGS.Length;
+
+    // Chance per maze of preferring a back-to-back or in-sight Start/End pair when one is long enough.
+    public const double SURPRISE_PAIR_CHANCE = 0.30;
 
     public struct NodePos : IEquatable<NodePos>
     {
@@ -497,6 +500,26 @@ public class AmazingMazeData
                    upperTunnelCells.Count >= cfg.crossUpperTunnels;
         }
 
+        // The player spawns at Start facing out of its dead end. Is End within 3 cells straight ahead (at most
+        // one cell off to the side)? The maze walls are low, so it can be seen over them.
+        bool EndInSightAhead(NodePos start, NodePos end)
+        {
+            int m = GetSquare(start.r, start.c, LAYER_WIDE_BASE) & 0x0F;
+            int d = (m == 1) ? 0 : (m == 2) ? 1 : (m == 4) ? 2 : (m == 8) ? 3 : -1;
+            if (d < 0) return false;
+            var (fr, fc) = StepCoord(0, 0, d);
+            int dr = end.r - start.r, dc = end.c - start.c;
+            int ahead = dr * fr + dc * fc;
+            int side = Mathf.Abs(dr * fc - dc * fr);
+            return ahead >= 1 && ahead <= 3 && side <= 1;
+        }
+
+        bool IsSurprisePair(NodePos a, NodePos b)
+        {
+            bool backToBack = Mathf.Abs(a.r - b.r) + Mathf.Abs(a.c - b.c) == 1;
+            return backToBack || EndInSightAhead(a, b) || EndInSightAhead(b, a);
+        }
+
         // Select Start (●) and End (■) dead-ends
         List<NodePos> CollectCleanWideDeadEnds()
         {
@@ -625,6 +648,19 @@ public class AmazingMazeData
                 for (int i = order.Count - 1; i > 0; i--) { int j = rng.Next(i + 1); (order[i], order[j]) = (order[j], order[i]); }
                 for (int i = topCount; i < longPairs.Count; i++) order.Add(i);
 
+                // Sometimes favour a "surprise" pair: Start and End back to back across one wall, or End in
+                // sight just ahead of where the player spawns, with the long way round between them.
+                if (rng.NextDouble() < SURPRISE_PAIR_CHANCE)
+                {
+                    var special = new List<int>();
+                    for (int i = 0; i < longPairs.Count; i++)
+                        if (IsSurprisePair(longPairs[i].a, longPairs[i].b)) special.Add(i);
+                    for (int i = special.Count - 1; i > 0; i--) { int j = rng.Next(i + 1); (special[i], special[j]) = (special[j], special[i]); }
+                    var specialSet = new HashSet<int>(special);
+                    order.RemoveAll(i => specialSet.Contains(i));
+                    order.InsertRange(0, special);
+                }
+
                 int found = -1, checks = 0;
                 foreach (int i in order)
                 {
@@ -642,6 +678,10 @@ public class AmazingMazeData
             if (bestMoves >= 0 || longPairs.Count > 0)
             {
                 bool flip = rng.NextDouble() < 0.5;
+                // If End can be seen straight ahead from one of the two ends, start there.
+                bool aSeesB = EndInSightAhead(chosen.a, chosen.b);
+                bool bSeesA = EndInSightAhead(chosen.b, chosen.a);
+                if (aSeesB != bSeesA) flip = bSeesA;
                 StartPos = flip ? chosen.b : chosen.a;
                 EndPos = flip ? chosen.a : chosen.b;
             }
