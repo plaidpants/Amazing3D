@@ -54,8 +54,9 @@ public class A3DNonEuclideanShadowPass : MonoBehaviour
     [Tooltip("How much a shadow also darkens ambient (sky) light. 0 = like Unity: shadowed surfaces match the brightness (and dither pattern) of faces turned away from the sun. Higher = darker shadows that dither differently.")]
     [Range(0f, 1f)] public float ambientShadowing = 0f;
 
-    [Tooltip("Smooth shadow edges with 2x2 bilinear filtering (4 texture taps instead of 1). Off = hard, blocky edges.")]
-    public bool softEdges = true;
+    public enum EdgeFilter { Hard = 0, Soft = 1, Smooth = 2 }
+    [Tooltip("Shadow edge filtering. Hard = 1 tap (blocky). Soft = 2x2 bilinear (4 taps). Smooth = 3x3 tent (9 taps, widest and smoothest).")]
+    public EdgeFilter edgeFilter = EdgeFilter.Smooth;
 
     [Header("Debug")]
     [Tooltip("Treat every receiver inside the shadow box as shadowed. If floors and walls don't darken, the receiver shader isn't updated or isn't being used.")]
@@ -265,7 +266,7 @@ public class A3DNonEuclideanShadowPass : MonoBehaviour
 
         // Cheap per-frame so inspector tweaks to strength / bias apply live.
         Shader.SetGlobalVector(ID_Params, new Vector4(strength, depthBias / lastRange, normalBias, Mathf.Max(edgeFade, 1e-4f)));
-        Shader.SetGlobalVector(ID_Params2, new Vector4(ambientShadowing, debugForceShadowed ? 1f : 0f, softEdges ? 1f : 0f, shadowRT != null ? 1f / shadowRT.width : 0f));
+        Shader.SetGlobalVector(ID_Params2, new Vector4(ambientShadowing, debugForceShadowed ? 1f : 0f, (float)edgeFilter, shadowRT != null ? 1f / shadowRT.width : 0f));
     }
 
     // ---------------------------------------------------------------- the pass
