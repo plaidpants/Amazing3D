@@ -3196,9 +3196,9 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                 BuildGroundRoofTopOutline(bridgeRoot.transform, r, c, center, th, fullWidth, wt, ew);
             }
 
-            // Outer bottom lintel bars above the 4 doorway openings. Where an ordinary covered tunnel sits next door
+            // Outer bottom lintel bars above the 4 doorway openings. Where another crossing or a covered tunnel sits next door
             // the two roofs run on as one ceiling, so that side has no lintel line.
-            bool CoveredNext(int dir) { var (nr, nc) = AmazingMazeData.StepCoord(r, c, dir); return !isNarrowPlane && MazeData.IsCoveredTunnel(nr, nc); }
+            bool CoveredNext(int dir) { var (nr, nc) = AmazingMazeData.StepCoord(r, c, dir); return !isNarrowPlane && IsBridgeCell(nr, nc); }
             if (!CoveredNext(AmazingMazeData.DIR_UP))
                 CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(0f, doorH, half + halfWT), new Vector3(innerSpan + ew, ew, ew), blackEdgeMaterial);
             if (!CoveredNext(AmazingMazeData.DIR_DOWN))

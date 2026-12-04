@@ -114,6 +114,7 @@ public class AmazingMazeData
     // Chance per maze of preferring a back-to-back or in-sight Start/End pair when one is long enough.
     public const double SURPRISE_PAIR_CHANCE = 0.45;
     public const float UPPER_HEAVY_GROUND_SHARE = 0.30f; // ground kept in a "mostly upper" maze
+    public const float NORMAL_PER_CROSSING = 0.8f;        // ordinary covered tunnels per non-Euclidean crossing cell
     public const float SURPRISE_MIN_SHARE = 0.70f;   // a surprise pair's route is at least this share of the maze's longest
 
     public struct NodePos : IEquatable<NodePos>
@@ -753,6 +754,15 @@ public class AmazingMazeData
         // Crossroads are favoured because they are rare; some are placed on the route so the player meets them.
         if (cfg.normalTunnels > 0)
         {
+            // Once non-Euclidean crossings exist, keep about as many ordinary covered tunnels, so from outside the
+            // player can't tell which kind is ahead.
+            int crossingCells = 0;
+            for (int r = 1; r <= MaxRow; r++)
+                for (int c = 1; c <= MaxCol; c++)
+                    if ((GetSquare(r, c, LAYER_WIDE_BRIDGE) & 0x0F) != 0) crossingCells++;
+            int normalTarget = Mathf.Max(cfg.normalTunnels, Mathf.RoundToInt(crossingCells * NORMAL_PER_CROSSING));
+            int normalOnRoute = Mathf.Min(normalTarget, Mathf.Max(cfg.crossNormalTunnels, crossingCells > 0 ? 1 : 0));
+
             int OpenCount(int m) => ((m >> 0) & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1);
             bool Eligible(int r, int c) =>
                 r >= 1 && r <= MaxRow && c >= 1 && c <= MaxCol && !IsRamp(r, c) && !IsCoveredTunnel(r, c) &&
@@ -834,7 +844,7 @@ public class AmazingMazeData
             foreach (var n in FindShortestPath(StartPos, EndPos))
                 if (n.layer == LAYER_WIDE_BASE && Eligible(n.r, n.c) && !routePool.Contains((n.r, n.c)))
                     routePool.Add((n.r, n.c));
-            PlaceFrom(routePool, Mathf.Min(cfg.crossNormalTunnels, cfg.normalTunnels));
+            PlaceFrom(routePool, normalOnRoute);
 
             var allPool = new List<(int r, int c)>();
             for (int r = 1; r <= MaxRow; r++)
@@ -844,7 +854,7 @@ public class AmazingMazeData
             for (int r = 1; r <= MaxRow; r++)
                 for (int c = 1; c <= MaxCol; c++)
                     if (IsCoveredTunnel(r, c)) already++;
-            PlaceFrom(allPool, cfg.normalTunnels - already);
+            PlaceFrom(allPool, normalTarget - already);
         }
 
         PlayerPos = StartPos;
