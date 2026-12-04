@@ -1533,7 +1533,12 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             float thresholdDist = portalOuterDist + 0.28f;
             float corridorHalfWidth = (br.archHalfSpan - br.archWallThick * 0.5f) + 0.15f;
 
-            bool onSamePlane = (playerPlaneBase == br.planeBaseLayer);
+            // A ramp cell next to the crossing carries the upper plane's layer as soon as the head
+            // crosses into it, but its foot is still on the crossing's floor. Count it as the same
+            // plane, or the crossing drops back to portal mode while the head sits in its doorway
+            // and the active tunnel's walls vanish.
+            bool onSamePlane = (playerPlaneBase == br.planeBaseLayer)
+                || RampFootOpensInto(pr, pc, br.r, br.c, br.planeBaseLayer);
             bool inCellGrid = onSamePlane && (pr == br.r && pc == br.c);
             bool atNSThreshold = onSamePlane && (absDX <= corridorHalfWidth && absDZ <= thresholdDist);
             bool atEWThreshold = onSamePlane && (absDZ <= corridorHalfWidth && absDX <= thresholdDist);
@@ -1575,6 +1580,17 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                 }
             }
         }
+    }
+
+    // True when (rr, rc) is a ramp cell right next to (tr, tc) whose end on planeBase opens into it.
+    bool RampFootOpensInto(int rr, int rc, int tr, int tc, int planeBase)
+    {
+        if (Mathf.Abs(rr - tr) + Mathf.Abs(rc - tc) != 1 || !MazeData.IsRamp(rr, rc)) return false;
+        int dir = tc < rc ? AmazingMazeData.DIR_LEFT
+                : tr > rr ? AmazingMazeData.DIR_DOWN
+                : tc > rc ? AmazingMazeData.DIR_RIGHT
+                : AmazingMazeData.DIR_UP;
+        return MazeData.MemberOf(dir, rr, rc, planeBase);
     }
 
     void ConfigureCellTunnelMaterials(Material wallM, Material floorM, Material crumbM, Material edgeM, int stencilComp, int queue)
