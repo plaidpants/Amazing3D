@@ -6112,9 +6112,26 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         }
     }
 
+    // Crisp 1-bit Chicago 12pt (exact bitmap rasterized from Chicago.ttf, see ChicagoBitmapFont12.cs).
+    // Matches the 2D HTML / Android ports; set false to fall back to the old runtime TTF atlas sampling.
+    private static readonly bool USE_CHICAGO_BITMAP_12PT = true;
+
+    static bool TryGetChicago12Glyph(char ch, out ChicagoBitmapFont12.Glyph g)
+    {
+        if (ChicagoBitmapFont12.Glyphs.TryGetValue(ch, out g)) return true;
+        return ChicagoBitmapFont12.Glyphs.TryGetValue(char.ToUpperInvariant(ch), out g);
+    }
+
     int MeasureChicagoText(string text)
     {
         if (string.IsNullOrEmpty(text)) return 0;
+        if (USE_CHICAGO_BITMAP_12PT)
+        {
+            int w = 0;
+            for (int i = 0; i < text.Length; i++)
+                w += TryGetChicago12Glyph(text[i], out var g) ? g.advance : 8;
+            return w;
+        }
         EnsureChicagoFontLoaded();
 
         if (chicagoFontTextureCPU != null && chicagoCharInfoCache.Count > 0)
@@ -6154,6 +6171,26 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     void DrawChicagoTextFB(int x, int y, string text, byte color)
     {
         if (string.IsNullOrEmpty(text)) return;
+        if (USE_CHICAGO_BITMAP_12PT)
+        {
+            // Callers center a 14px-tall text box at y; 9px caps sit on baseline y+11 (rows y+2..y+10),
+            // descenders reach y+13.
+            int baselineY = y + 11;
+            int topY = baselineY - ChicagoBitmapFont12.BASELINE_ROW;
+            int penX = x;
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (!TryGetChicago12Glyph(text[i], out var g)) { penX += 8; continue; }
+                for (int ry = 0; ry < g.rows.Length; ry++)
+                {
+                    string row = g.rows[ry];
+                    for (int rx = 0; rx < row.Length; rx++)
+                        if (row[rx] == '#') SetPixelFB(penX + rx, topY + ry, color);
+                }
+                penX += g.advance;
+            }
+            return;
+        }
         EnsureChicagoFontLoaded();
 
         if (chicagoFontTextureCPU != null && chicagoCharInfoCache.Count > 0)
