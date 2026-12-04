@@ -3015,10 +3015,15 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(rHalf, th, 0f), new Vector3(ew, ew, fullWidth + ew), blackEdgeMaterial);
             CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(-rHalf, th, 0f), new Vector3(ew, ew, fullWidth + ew), blackEdgeMaterial);
 
-            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(0f, doorH, half + halfWT), new Vector3(innerSpan + ew, ew, ew), blackEdgeMaterial);
-            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(0f, doorH, -(half + halfWT)), new Vector3(innerSpan + ew, ew, ew), blackEdgeMaterial);
-            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(half + halfWT, doorH, 0f), new Vector3(ew, ew, innerSpan + ew), blackEdgeMaterial);
-            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(-(half + halfWT), doorH, 0f), new Vector3(ew, ew, innerSpan + ew), blackEdgeMaterial);
+            // Lintel lines only over the open sides; a closed side is one flat face from the ground to the roof.
+            if ((openMask & (1 << AmazingMazeData.DIR_UP)) != 0)
+                CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(0f, doorH, half + halfWT), new Vector3(innerSpan + ew, ew, ew), blackEdgeMaterial);
+            if ((openMask & (1 << AmazingMazeData.DIR_DOWN)) != 0)
+                CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(0f, doorH, -(half + halfWT)), new Vector3(innerSpan + ew, ew, ew), blackEdgeMaterial);
+            if ((openMask & (1 << AmazingMazeData.DIR_RIGHT)) != 0)
+                CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(half + halfWT, doorH, 0f), new Vector3(ew, ew, innerSpan + ew), blackEdgeMaterial);
+            if ((openMask & (1 << AmazingMazeData.DIR_LEFT)) != 0)
+                CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(-(half + halfWT), doorH, 0f), new Vector3(ew, ew, innerSpan + ew), blackEdgeMaterial);
         }
 
         // Closed sides: the flat wall builder raises those wall spans to the lintel (see TallHWall/TallVWall).
@@ -3567,8 +3572,11 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                 Vector3 bodyCenter = mid + new Vector3(0f, hh * 0.5f, 0f);
                 CreateWallBoxWithMaterial(wallsRoot.transform, "HWallSpan", bodyCenter, scale, whiteWallMaterial);
 
-                CreateBlackEdgeBarWithMaterial(wallsRoot.transform, mid + new Vector3(0f, hh, halfWT), new Vector3(spanLen + ew, ew, ew), blackEdgeMaterial);
-                CreateBlackEdgeBarWithMaterial(wallsRoot.transform, mid + new Vector3(0f, hh, -halfWT), new Vector3(spanLen + ew, ew, ew), blackEdgeMaterial);
+                // A tall wall's outer face runs flush up into the tunnel roof, so it has no top line on that side.
+                if (!MazeData.IsCoveredTunnel(r + 1, c))
+                    CreateBlackEdgeBarWithMaterial(wallsRoot.transform, mid + new Vector3(0f, hh, halfWT), new Vector3(spanLen + ew, ew, ew), blackEdgeMaterial);
+                if (!MazeData.IsCoveredTunnel(r, c))
+                    CreateBlackEdgeBarWithMaterial(wallsRoot.transform, mid + new Vector3(0f, hh, -halfWT), new Vector3(spanLen + ew, ew, ew), blackEdgeMaterial);
                 CreateBlackEdgeBarWithMaterial(wallsRoot.transform, mid + new Vector3(0f, ew * 0.5f, halfWT), new Vector3(spanLen + ew, ew, ew), blackEdgeMaterial);
                 CreateBlackEdgeBarWithMaterial(wallsRoot.transform, mid + new Vector3(0f, ew * 0.5f, -halfWT), new Vector3(spanLen + ew, ew, ew), blackEdgeMaterial);
 
@@ -3598,8 +3606,10 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                 Vector3 bodyCenter = mid + new Vector3(0f, vh * 0.5f, 0f);
                 CreateWallBoxWithMaterial(wallsRoot.transform, "VWallSpan", bodyCenter, scale, whiteWallMaterial);
 
-                CreateBlackEdgeBarWithMaterial(wallsRoot.transform, mid + new Vector3(halfWT, vh, 0f), new Vector3(ew, ew, spanLen + ew), blackEdgeMaterial);
-                CreateBlackEdgeBarWithMaterial(wallsRoot.transform, mid + new Vector3(-halfWT, vh, 0f), new Vector3(ew, ew, spanLen + ew), blackEdgeMaterial);
+                if (!MazeData.IsCoveredTunnel(r, c))
+                    CreateBlackEdgeBarWithMaterial(wallsRoot.transform, mid + new Vector3(halfWT, vh, 0f), new Vector3(ew, ew, spanLen + ew), blackEdgeMaterial);
+                if (!MazeData.IsCoveredTunnel(r, c + 1))
+                    CreateBlackEdgeBarWithMaterial(wallsRoot.transform, mid + new Vector3(-halfWT, vh, 0f), new Vector3(ew, ew, spanLen + ew), blackEdgeMaterial);
                 CreateBlackEdgeBarWithMaterial(wallsRoot.transform, mid + new Vector3(halfWT, ew * 0.5f, 0f), new Vector3(ew, ew, spanLen + ew), blackEdgeMaterial);
                 CreateBlackEdgeBarWithMaterial(wallsRoot.transform, mid + new Vector3(-halfWT, ew * 0.5f, 0f), new Vector3(ew, ew, spanLen + ew), blackEdgeMaterial);
 
@@ -3691,6 +3701,15 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                     if (hasE && !tallE) CreateBlackEdgeBarWithMaterial(wallsRoot.transform, vPos + new Vector3(halfWT, wh, 0f), new Vector3(ew, ew, wt + ew), blackEdgeMaterial);
                     if (hasW && !tallW) CreateBlackEdgeBarWithMaterial(wallsRoot.transform, vPos + new Vector3(-halfWT, wh, 0f), new Vector3(ew, ew, wt + ew), blackEdgeMaterial);
 
+                    // Ceiling crease: inside an ordinary covered tunnel, each pillar face under the roof meets its
+                    // underside at doorH. Faces on the roof's outer edge are flush with it and get no line.
+                    bool covNW = MazeData.IsCoveredTunnel(vr, vc), covNE = MazeData.IsCoveredTunnel(vr, vc + 1);
+                    bool covSW = MazeData.IsCoveredTunnel(vr + 1, vc), covSE = MazeData.IsCoveredTunnel(vr + 1, vc + 1);
+                    if ((covNW || covNE) && !tallN) CreateBlackEdgeBarWithMaterial(wallsRoot.transform, vPos + new Vector3(0f, doorH, halfWT), new Vector3(wt + ew, ew, ew), blackEdgeMaterial);
+                    if ((covSW || covSE) && !tallS) CreateBlackEdgeBarWithMaterial(wallsRoot.transform, vPos + new Vector3(0f, doorH, -halfWT), new Vector3(wt + ew, ew, ew), blackEdgeMaterial);
+                    if ((covNE || covSE) && !tallE) CreateBlackEdgeBarWithMaterial(wallsRoot.transform, vPos + new Vector3(halfWT, doorH, 0f), new Vector3(ew, ew, wt + ew), blackEdgeMaterial);
+                    if ((covNW || covSW) && !tallW) CreateBlackEdgeBarWithMaterial(wallsRoot.transform, vPos + new Vector3(-halfWT, doorH, 0f), new Vector3(ew, ew, wt + ew), blackEdgeMaterial);
+
                     // Floor-level (0m) horizontal trim around exposed sides of the pillar
                     if (!hasN) CreateBlackEdgeBarWithMaterial(wallsRoot.transform, vPos + new Vector3(0f, ew * 0.5f, halfWT), new Vector3(wt + ew, ew, ew), blackEdgeMaterial);
                     if (!hasS) CreateBlackEdgeBarWithMaterial(wallsRoot.transform, vPos + new Vector3(0f, ew * 0.5f, -halfWT), new Vector3(wt + ew, ew, ew), blackEdgeMaterial);
@@ -3718,6 +3737,10 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                             (qx == 1 && qz == -1 && brNW) ||
                             (qx == -1 && qz == -1 && brNE);
                         float topY = isOutermostRoofCorner ? th : doorH;
+                        // A low wall meeting a blind-arch wall: only the crease below the low wall's top. Above it the
+                        // pillar face is flush with the tall wall (and the roof) all the way up.
+                        if (wallZ && wallX && tallZ != tallX) topY = wh;
+                        if (topY - botY <= 0.001f) return;
 
                         float segH = topY - botY;
                         float segMidY = botY + segH * 0.5f;
