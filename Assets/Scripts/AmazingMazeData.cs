@@ -298,6 +298,9 @@ public class AmazingMazeData
         // ...or, sometimes, the other way round: a "mostly upper" maze climbs early and keeps only a little ground.
         // Decided once per maze, so a rebuild (retry) keeps the same kind of maze.
         if (retryDepth == 0) buildUpperHeavy = cfg.upperHeavyChance > 0f && rng.NextDouble() < cfg.upperHeavyChance;
+        // A mostly-upper maze that keeps failing to leave two clean ground dead ends for Start and End
+        // gives up on being mostly upper, so it never ends up with Start or End upstairs.
+        if (retryDepth >= 12) buildUpperHeavy = false;
         bool upperHeavy = buildUpperHeavy;
         float rampChance = upperHeavy ? Mathf.Max(cfg.rampChance, 0.35f) : cfg.rampChance;
         float rampPressure = upperHeavy ? Mathf.Max(cfg.rampPressure, 0.60f) : cfg.rampPressure;
@@ -746,8 +749,39 @@ public class AmazingMazeData
         }
         else
         {
-            StartPos = seedNode;
-            EndPos = allCarvedNodes[allCarvedNodes.Count - 1];
+            // Last resort: the two ground cells (nothing overhead, not a ramp) farthest apart.
+            // Start and End always stay on the ground.
+            var ground = new HashSet<(int r, int c, int layer)>();
+            for (int r = 1; r <= MaxRow; r++)
+                for (int c = 1; c <= MaxCol; c++)
+                    if (!IsRamp(r, c) && (GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F) != 0
+                        && (GetSquare(r, c, LAYER_WIDE_BRIDGE) & 0x0F) == 0
+                        && (GetSquare(r, c, LAYER_NARROW_BASE) & 0x0F) == 0
+                        && (GetSquare(r, c, LAYER_NARROW_BRIDGE) & 0x0F) == 0)
+                        ground.Add((r, c, LAYER_WIDE_BASE));
+
+            NodePos FarthestGround(NodePos from)
+            {
+                NodePos best = from; int bestD = -1;
+                foreach (var kv in ComputeMoveDistancesFrom(from))
+                    if (kv.Value > bestD && ground.Contains(kv.Key)) { bestD = kv.Value; best = new NodePos(kv.Key.r, kv.Key.c, kv.Key.layer); }
+                return best;
+            }
+
+            if (ground.Count >= 2)
+            {
+                var first = default((int r, int c, int layer));
+                foreach (var g in ground) { first = g; break; }
+                NodePos a = FarthestGround(new NodePos(first.r, first.c, first.layer));
+                NodePos b = FarthestGround(a);
+                StartPos = a;
+                EndPos = b;
+            }
+            else
+            {
+                StartPos = seedNode;
+                EndPos = allCarvedNodes[allCarvedNodes.Count - 1];
+            }
         }
 
         // Ordinary covered tunnels over plain ground cells (2-, 3- or 4-way, corners included).
