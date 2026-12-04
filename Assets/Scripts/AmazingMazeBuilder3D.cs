@@ -3009,11 +3009,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             Vector3 roofCenter = center + new Vector3(0f, th - roofThick * 0.5f, 0f);
             CreateWallBoxWithMaterial(root.transform, "SharedArchRoof", roofCenter, new Vector3(fullWidth, roofThick, fullWidth), whiteWallMaterial);
 
-            float rHalf = fullWidth * 0.5f;
-            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(0f, th, rHalf), new Vector3(fullWidth + ew, ew, ew), blackEdgeMaterial);
-            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(0f, th, -rHalf), new Vector3(fullWidth + ew, ew, ew), blackEdgeMaterial);
-            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(rHalf, th, 0f), new Vector3(ew, ew, fullWidth + ew), blackEdgeMaterial);
-            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(-rHalf, th, 0f), new Vector3(ew, ew, fullWidth + ew), blackEdgeMaterial);
+            BuildGroundRoofTopOutline(root.transform, r, c, center, th, fullWidth, wt, ew);
 
             // Lintel lines only over the open sides; a closed side is one flat face from the ground to the roof.
             // An open side into a crossing next door continues under that roof as one ceiling: no line there either.
@@ -3045,6 +3041,36 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                 bool facesZ = n.z != 0f;
                 Vector3 scale = facesZ ? new Vector3(innerSpan, doorH - wh, wt) : new Vector3(wt, doorH - wh, innerSpan);
                 CreateWallBoxWithMaterial(root.transform, $"BlindArch_{dir}", center + n * half + new Vector3(0f, (wh + doorH) * 0.5f, 0f), scale, whiteWallMaterial);
+            }
+        }
+    }
+
+    // Outline of a ground roof's top face. Where a roofed neighbour (a crossing or a covered tunnel) continues the
+    // roof, that edge is inside one flat roof top and gets no line; the pieces over the corner pillars also check the
+    // cell diagonally across, whose roof covers the pillar too.
+    void BuildGroundRoofTopOutline(Transform parent, int r, int c, Vector3 center, float th, float fullWidth, float wt, float ew)
+    {
+        float rHalf = fullWidth * 0.5f;
+        float midLen = fullWidth - 2f * wt;
+        for (int d = 0; d < 4; d++)
+        {
+            Vector3 n = d == AmazingMazeData.DIR_UP ? Vector3.forward : d == AmazingMazeData.DIR_DOWN ? Vector3.back
+                      : d == AmazingMazeData.DIR_RIGHT ? Vector3.right : Vector3.left;
+            bool alongX = n.z != 0f;
+            Vector3 t = alongX ? Vector3.right : Vector3.forward;
+            var side = AmazingMazeData.StepCoord(r, c, d);
+            if (IsBridgeCell(side.r, side.c)) continue;
+
+            Vector3 basePos = center + n * rHalf + Vector3.up * th;
+            CreateBlackEdgeBarWithMaterial(parent, basePos, alongX ? new Vector3(midLen + ew, ew, ew) : new Vector3(ew, ew, midLen + ew), blackEdgeMaterial);
+            for (int k = -1; k <= 1; k += 2)
+            {
+                int tDir = alongX ? (k > 0 ? AmazingMazeData.DIR_RIGHT : AmazingMazeData.DIR_LEFT)
+                                  : (k > 0 ? AmazingMazeData.DIR_UP : AmazingMazeData.DIR_DOWN);
+                var diag = AmazingMazeData.StepCoord(side.r, side.c, tDir);
+                if (IsBridgeCell(diag.r, diag.c)) continue;
+                Vector3 pos = basePos + t * (k * (rHalf - wt * 0.5f));
+                CreateBlackEdgeBarWithMaterial(parent, pos, alongX ? new Vector3(wt + ew, ew, ew) : new Vector3(ew, ew, wt + ew), blackEdgeMaterial);
             }
         }
     }
@@ -3158,10 +3184,17 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
             float rHalf = fullWidth * 0.5f;
             // Top outer roof perimeter bars
-            CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(0f, th, rHalf), new Vector3(fullWidth + ew, ew, ew), blackEdgeMaterial);
-            CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(0f, th, -rHalf), new Vector3(fullWidth + ew, ew, ew), blackEdgeMaterial);
-            CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(rHalf, th, 0f), new Vector3(ew, ew, fullWidth + ew), blackEdgeMaterial);
-            CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(-rHalf, th, 0f), new Vector3(ew, ew, fullWidth + ew), blackEdgeMaterial);
+            if (isNarrowPlane)
+            {
+                CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(0f, th, rHalf), new Vector3(fullWidth + ew, ew, ew), blackEdgeMaterial);
+                CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(0f, th, -rHalf), new Vector3(fullWidth + ew, ew, ew), blackEdgeMaterial);
+                CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(rHalf, th, 0f), new Vector3(ew, ew, fullWidth + ew), blackEdgeMaterial);
+                CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(-rHalf, th, 0f), new Vector3(ew, ew, fullWidth + ew), blackEdgeMaterial);
+            }
+            else
+            {
+                BuildGroundRoofTopOutline(bridgeRoot.transform, r, c, center, th, fullWidth, wt, ew);
+            }
 
             // Outer bottom lintel bars above the 4 doorway openings. Where an ordinary covered tunnel sits next door
             // the two roofs run on as one ceiling, so that side has no lintel line.
@@ -3743,11 +3776,13 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                         // A full-height blind-arch wall on one side keeps the face flush all the way up to doorH.
                         float botY = (wallZ == wallX) ? 0f : ((wallZ ? tallZ : tallX) ? doorH : wh);
                         // Outer roof corner goes up to th (2.25m); doorway jamb corners stop at doorH (2.01m)
-                        bool isOutermostRoofCorner =
-                            (qx == 1 && qz == 1 && brSW) ||
-                            (qx == -1 && qz == 1 && brSE) ||
-                            (qx == 1 && qz == -1 && brNW) ||
-                            (qx == -1 && qz == -1 && brNE);
+                        // Up to the roof top (th) only where the roofs make a real vertical corner there: the outer
+                        // corner of a lone roof diagonally across, or the inside corner where two roofs on either
+                        // side of this quadrant meet. A roof straight across one face runs flush past the pillar.
+                        bool Roofed(int sx, int sz) => sx > 0 ? (sz > 0 ? brNE : brSE) : (sz > 0 ? brNW : brSW);
+                        bool roofDiag = Roofed(-qx, -qz), roofSideX = Roofed(-qx, qz), roofSideZ = Roofed(qx, -qz);
+                        bool isOutermostRoofCorner = !Roofed(qx, qz) &&
+                            ((roofDiag && !roofSideX && !roofSideZ) || (roofSideX && roofSideZ));
                         float topY = isOutermostRoofCorner ? th : doorH;
                         // A low wall meeting a blind-arch wall: only the crease below the low wall's top. Above it the
                         // pillar face is flush with the tall wall (and the roof) all the way up.
@@ -4284,7 +4319,14 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             {
                 Vector3 stubPos = LocalToWorld(side * wideWallCenterU, wh * 0.5f, stubMidS);
                 CreateWallBoxWithMaterial(rampObj.transform, "RampWideStubWall", stubPos, LocalScale(wt, wh, stubLen), whiteWallMaterial);
-                if (architectureStyle == WallArchitectureStyle.FlatEdgedMac1Bit)
+                // Beside an ordinary covered tunnel the wall here is the tunnel's full-height closed side, which
+                // swallows this low stub: no outline of its own.
+                Vector3 sideVec = right * side;
+                int sideDir = Mathf.Abs(sideVec.x) > 0.5f ? (sideVec.x > 0f ? AmazingMazeData.DIR_RIGHT : AmazingMazeData.DIR_LEFT)
+                                                         : (sideVec.z > 0f ? AmazingMazeData.DIR_UP : AmazingMazeData.DIR_DOWN);
+                var sideCell = AmazingMazeData.StepCoord(r, c, sideDir);
+                bool besideCoveredTunnel = MazeData.IsCoveredTunnel(sideCell.r, sideCell.c);
+                if (architectureStyle == WallArchitectureStyle.FlatEdgedMac1Bit && !besideCoveredTunnel)
                 {
                     for (int fSide = -1; fSide <= 1; fSide += 2)
                     {
