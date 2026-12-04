@@ -181,7 +181,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     // Right-hand Ray Interactor for pointing at the Left Wrist Map Tablet buttons
     private List<MonoBehaviour> rightInteractionRays = new List<MonoBehaviour>();
-    private int hoveredWristButtonIndex = -1; // -1 = none, 0..3 = Radio L1..L4, 4 = New Game, 5 = Solution
+    private int hoveredWristButtonIndex = -1; // -1 = none, 0..3 = Radio L1..L4, 4 = New Game, 5 = Solution, 6 = Trophy, 7 = Toggle Penguin, 8..10 = Stats Modal
 
     // Timer, Statistics, Solution Preview, Ambient Wind & Fireworks
     private const int TOP_BAR_HEIGHT = 36;
@@ -193,8 +193,14 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     private float currentMazeElapsedSeconds = 0f;
     private int lastDisplayedTimerInt = -1;
     private bool mazeSolvedState = false;
+    private bool showVictoryPenguin = true;
+    private bool solutionUsedThisMaze = false;
+    private bool showingStatsPage = false;
+    private bool confirmingStatsReset = false;
     private int[] levelSolveCounts = new int[4];
     private float[] levelBestTimes = new float[4];
+    private float[] levelTotalTimes = new float[4];
+    private int[] levelTimedSolves = new int[4];
 
     private bool isShowingSolution = false;
     private float solutionTimerRemaining = 0f;
@@ -292,17 +298,17 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         "    ##.......##                                                                        ",
         "   #..........##                                                                       ",
         "  #.............#                                                                      ",
-        " #..............##                                                                     ",
-        "##.....######....#.    #############################################                   ",
-        "#..........##....########################################################              ",
-        "#................###########################################################           ",
-        "#.................####.#.###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.########          ",
-        "#.................###.#.#####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.######         ",
-        "#.................##.#.#####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#####       ",
-        "#...###...###.....###.####.##.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.####       ",
-        "#...###.#.###.....########.###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.####      ",
-        "#.....#.....#......######.#####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###.     ",
-        "##...............########.##.#####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###.    ",
+        " #.......####...##                                                                     ",
+        "##....#######....#.    #############################################                   ",
+        "#.....####..#....########################################################              ",
+        "#.....#.....#....###########################################################           ",
+        "#.....#.....#.....####.#.###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.########          ",
+        "#.....#...###.....###.#.#####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.######         ",
+        "#.....#..####.....##.#.#####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#####       ",
+        "#...###..###......###.####.##.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.####       ",
+        "#..####...........########.###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.####      ",
+        "#..###.............######.#####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###      ",
+        "##...............########.##.#####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###     ",
         " #.............#############..#######.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#####    ",
         "  #............###.###..###....#######.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.####    ",
         "  ##..........###.####..###.....#########.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.####   ",
@@ -327,40 +333,40 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##############....###########.#.#.#.#.#.####  ",
         "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.############.....############.#.#.#.#.#.###  ",
         "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###########.....#############.#.#.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###########......############.#.#.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#########.......#############.#.#.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#######........##############.#.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#####.........#############.#.#.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.####..........#############.#.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...........############.#.#.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###...........#############.#.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...........##############.#.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###............##############.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.####.............############.#.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##..............#############.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#...............###########.#.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............############.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###...............#############.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............############.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###...............#############.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............############.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#...............#############.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............##############.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#...............#############.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............############.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#...............#############.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###..............############.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............############.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###...............###########.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............############.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###...............###########.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............############.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###................##########.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##................###########.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.................#########.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###................##########.#.#.####  ",
-        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##................#########.#.#.#.###  ",
-        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.................#########.#.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###########......############.#.#.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#########.......#############.#.#.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#######........##############.#.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#####.........#############.#.#.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.####..........#############.#.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...........############.#.#.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###...........#############.#.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...........##############.#.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###............##############.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.####.............############.#.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##..............#############.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#...............###########.#.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............############.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###...............#############.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............############.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###...............#############.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............############.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#...............#############.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............##############.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#...............#############.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............############.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#...............#############.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###..............############.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............############.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###...............###########.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............############.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###...............###########.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##...............############.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###................##########.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##................###########.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.................#########.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###................##########.#.####  ",
+        "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##................#########.#.#.###  ",
+        "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.................#########.#.####  ",
         "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###................########.#.#.#.###  ",
         "      ####.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.##................#########.#.#.####  ",
         "      ###.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.###................##########.#.#.###  ",
@@ -571,6 +577,14 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             RequestAndroidAudioFocus();
         }
 
+        // While a new maze is being generated/built across frames, gameplay logic is paused.
+        // Head tracking keeps running (XR rendering never stalls) and the floating progress window follows the head.
+        if (isGeneratingMaze)
+        {
+            UpdateMazeBuildProgressPanelPose(false);
+            return;
+        }
+
 #if ENABLE_LEGACY_INPUT_MANAGER
         if (Input.GetKeyDown(KeyCode.Tab))
         {
@@ -597,7 +611,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
         bool needRedraw2D = false;
 
-        if (!mazeSolvedState)
+        if (!mazeSolvedState && !showingStatsPage)
         {
             currentMazeElapsedSeconds += Time.deltaTime;
             int secInt = Mathf.FloorToInt(currentMazeElapsedSeconds);
@@ -703,6 +717,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     public void TriggerTemporarySolutionDisplay(float durationSeconds = 8.0f)
     {
         if (MazeData == null) return;
+        solutionUsedThisMaze = true;
         activeSolutionNodes = MazeData.FindShortestPathToEnd();
         isShowingSolution = activeSolutionNodes.Count > 1;
         solutionTimerRemaining = durationSeconds;
@@ -715,6 +730,10 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         currentMazeElapsedSeconds = 0f;
         lastDisplayedTimerInt = 0;
         mazeSolvedState = false;
+        showVictoryPenguin = true;
+        solutionUsedThisMaze = false;
+        showingStatsPage = false;
+        confirmingStatsReset = false;
         isShowingSolution = false;
         solutionTimerRemaining = 0f;
         activeSolutionNodes.Clear();
@@ -732,19 +751,487 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     public void SwitchToSkillLevel(int newSkillLevel)
     {
+        if (isGeneratingMaze) return;
         skillLevel = Mathf.Clamp(newSkillLevel, 0, 3);
         pendingSkillLevel = skillLevel;
         lastBuiltSkillLevel = skillLevel;
         ResetMazeTimerAndSolution();
         PlayClickBlipSound();
-        MazeData.MakeMaze(skillLevel);
-        RebuildMazeGeometryOnly();
+        mazeGenerationCoroutine = StartCoroutine(GenerateNewMazeAsyncRoutine(skillLevel));
+    }
+
+    /* ============================================================================
+     * ASYNCHRONOUS (FRAME-SLICED) MAZE GENERATION WITH LIVE PROGRESS WINDOW
+     * ----------------------------------------------------------------------------
+     * 1. Maze topology is generated on a worker thread (pure C# data, no Unity API).
+     * 2. 3D geometry is built under a hidden root, yielding whenever the per-frame
+     *    time budget is exceeded so XR head tracking stays at full frame rate.
+     * 3. A floating Macintosh window follows the head, drawing the new maze map
+     *    cell-by-cell as it is constructed, with a progress bar in the title bar.
+     * 4. When finished, the old maze sinks into the ground and the new one rises.
+     * ============================================================================ */
+    public bool IsGeneratingMaze => isGeneratingMaze;
+    private bool isGeneratingMaze = false;
+    private Coroutine mazeGenerationCoroutine;
+    private float mazeBuildProgress01 = 0f;
+    private string mazeBuildStatusText = "";
+    private int mazeBuildTotalUnits = 1;
+    private int mazeBuildDoneUnits = 0;
+    private bool mazeBuildRevealCellsOnMap = false;
+    private GameObject pendingOldMazeRoot;
+    private readonly System.Diagnostics.Stopwatch buildFrameStopwatch = new System.Diagnostics.Stopwatch();
+    private double buildFrameBudgetMs = double.MaxValue;
+    private int buildDestroyBatchSize = int.MaxValue;
+    private float lastProgressPanelFlushTime = -1f;
+
+    private GameObject buildProgressPanel;
+    private Material buildProgressPanelMaterial;
+    private Vector3 buildPanelSmoothedPos;
+    private Quaternion buildPanelSmoothedRot = Quaternion.identity;
+
+    [Header("Asynchronous Maze Generation")]
+    [Tooltip("Max milliseconds of maze-building work per frame (Quest 72Hz frame = 13.9ms).")]
+    public float mazeBuildFrameBudgetMs = 6.0f;
+    [Tooltip("Distance in meters of the floating progress window in front of the head.")]
+    public float buildPanelDistance = 1.15f;
+    [Tooltip("Width in meters of the floating progress window.")]
+    public float buildPanelWidth = 0.80f;
+
+    bool BuildBudgetExceeded()
+    {
+        return buildFrameStopwatch.Elapsed.TotalMilliseconds >= buildFrameBudgetMs;
+    }
+
+    void AdvanceBuildProgress(int units, string status = null)
+    {
+        mazeBuildDoneUnits += units;
+        if (status != null) mazeBuildStatusText = status;
+        mazeBuildProgress01 = Mathf.Clamp01(mazeBuildDoneUnits / (float)Mathf.Max(1, mazeBuildTotalUnits));
+    }
+
+    /// <summary>Called at every yield point inside the build routines: refreshes the floating progress window.</summary>
+    void OnBuildYield()
+    {
+        if (!isGeneratingMaze) return;
+        // Throttle texture uploads (~20Hz) to keep GPU upload cost tiny on Quest
+        if (Time.unscaledTime - lastProgressPanelFlushTime >= 0.05f)
+        {
+            lastProgressPanelFlushTime = Time.unscaledTime;
+            DrawBuildProgressTopBar2D();
+            FlushFramebufferWithPlayerWedge();
+        }
+    }
+
+    /// <summary>Drains an IEnumerator synchronously (used at startup and for the desktop Tab style toggle).</summary>
+    static void RunEnumeratorToCompletion(IEnumerator routine)
+    {
+        Stack<IEnumerator> stack = new Stack<IEnumerator>();
+        stack.Push(routine);
+        while (stack.Count > 0)
+        {
+            IEnumerator top = stack.Peek();
+            if (top.MoveNext())
+            {
+                if (top.Current is IEnumerator nested) stack.Push(nested);
+            }
+            else
+            {
+                stack.Pop();
+            }
+        }
+    }
+
+    IEnumerator GenerateNewMazeAsyncRoutine(int level)
+    {
+        isGeneratingMaze = true;
+        mazeBuildProgress01 = 0f;
+        mazeBuildDoneUnits = 0;
+        mazeBuildTotalUnits = 1;
+        mazeBuildStatusText = "Generating maze...";
+        mazeBuildRevealCellsOnMap = true;
+        lastProgressPanelFlushTime = -1f;
+
+        DisableTeleportAndLocomotionDuringBuild(true);
+        ShowBuildProgressPanel();
+        DrawBuildProgressTopBar2D();
+        FlushFramebufferWithPlayerWedge();
+        yield return null;
+
+        // ---- 1. Maze topology on a worker thread ----
+        AmazingMazeData newData = new AmazingMazeData();
+        System.Exception genError = null;
+        var genTask = System.Threading.Tasks.Task.Run(() =>
+        {
+            try { newData.MakeMaze(level); }
+            catch (System.Exception ex) { genError = ex; }
+        });
+        float genStart = Time.unscaledTime;
+        while (!genTask.IsCompleted)
+        {
+            // Animate an indeterminate sweep during topology generation
+            mazeBuildProgress01 = Mathf.Repeat((Time.unscaledTime - genStart) * 0.6f, 1f) * 0.05f;
+            OnBuildYield();
+            yield return null;
+        }
+        if (genError != null)
+        {
+            Debug.LogError("[AmazingMaze] Maze generation failed: " + genError);
+            newData = new AmazingMazeData();
+            newData.MakeMaze(level);
+        }
+        MazeData = newData;
+
+        // ---- 2. Frame-sliced 3D geometry build under a hidden root ----
+        buildFrameBudgetMs = Mathf.Max(1.5f, mazeBuildFrameBudgetMs);
+        buildDestroyBatchSize = 600;
+        buildFrameStopwatch.Restart();
+        yield return BuildMazeGeometryRoutine(asyncHiddenBuild: true);
+
+        // Restore synchronous defaults for any later sync rebuilds
+        buildFrameBudgetMs = double.MaxValue;
+        buildDestroyBatchSize = int.MaxValue;
+        buildFrameStopwatch.Stop();
+
+        mazeBuildStatusText = "Ready!";
+        mazeBuildProgress01 = 1f;
+        lastProgressPanelFlushTime = -1f;
+        OnBuildYield();
+        yield return null;
+
+        // ---- 3. Swap: old maze sinks, player moves to start, new maze rises ----
+        GameObject oldRoot = pendingOldMazeRoot;
+        pendingOldMazeRoot = null;
+        if (oldRoot != null)
+            yield return AnimateMazeRootVerticalScale(oldRoot, 1f, 0.02f, 0.45f);
+        if (oldRoot != null) Destroy(oldRoot);
+
+        HideBuildProgressPanel();
+
         if (xrRigRoot != null && leftWristTransform != null)
             Build3DWristMapTablet(leftWristTransform);
-        IgnoreStairFloorCollisionsForPlayer();
         RepositionPlayerAtStart();
+
+        mazeRoot.transform.localScale = new Vector3(1f, 0.02f, 1f);
+        mazeRoot.SetActive(true);
+        IgnoreStairFloorCollisionsForPlayer();
         UpdateNonEuclideanTunnelState();
+        mazeBuildRevealCellsOnMap = false;
+        isGeneratingMaze = false;   // Map/wedge rendering resumes normally from here
         UpdateBreadcrumbsAnd2DMap();
+        isGeneratingMaze = true;    // Keep gameplay paused during the rise animation
+
+        yield return AnimateMazeRootVerticalScale(mazeRoot, 0.02f, 1f, 0.85f);
+        mazeRoot.transform.localScale = Vector3.one;
+        Physics.SyncTransforms();
+
+        ResetMazeTimerAndSolution();
+        DisableTeleportAndLocomotionDuringBuild(false);
+        isGeneratingMaze = false;
+        mazeGenerationCoroutine = null;
+        UpdateBreadcrumbsAnd2DMap();
+    }
+
+    IEnumerator AnimateMazeRootVerticalScale(GameObject root, float fromY, float toY, float duration)
+    {
+        if (root == null) yield break;
+        float t = 0f;
+        while (t < duration && root != null)
+        {
+            t += Time.deltaTime;
+            float k = Mathf.Clamp01(t / duration);
+            float eased = k * k * (3f - 2f * k);
+            root.transform.localScale = new Vector3(1f, Mathf.Lerp(fromY, toY, eased), 1f);
+            yield return null;
+        }
+        if (root != null) root.transform.localScale = new Vector3(1f, toY, 1f);
+    }
+
+    readonly List<Behaviour> buildDisabledLocomotion = new List<Behaviour>();
+
+    void DisableTeleportAndLocomotionDuringBuild(bool disable)
+    {
+        if (disable)
+        {
+            buildDisabledLocomotion.Clear();
+            if (xrRigRoot == null) return;
+            foreach (MonoBehaviour mb in xrRigRoot.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (mb == null || !mb.enabled) continue;
+                string n = mb.GetType().Name;
+                // Movement providers only; head tracking (TrackedPoseDriver) and controllers stay live
+                if (n.Contains("MoveProvider") || n.Contains("TeleportationProvider") || n.Contains("TurnProvider"))
+                {
+                    mb.enabled = false;
+                    buildDisabledLocomotion.Add(mb);
+                }
+            }
+        }
+        else
+        {
+            for (int i = 0; i < buildDisabledLocomotion.Count; i++)
+                if (buildDisabledLocomotion[i] != null) buildDisabledLocomotion[i].enabled = true;
+            buildDisabledLocomotion.Clear();
+        }
+    }
+
+    void ShowBuildProgressPanel()
+    {
+        if (activePlayerHeadOrBody == null) return;
+        if (buildProgressPanel == null)
+        {
+            buildProgressPanel = new GameObject("Mac1984_BuildProgressWindow");
+
+            GameObject bezel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            bezel.name = "Bezel";
+            Destroy(bezel.GetComponent<Collider>());
+            bezel.transform.SetParent(buildProgressPanel.transform, false);
+            bezel.GetComponent<Renderer>().sharedMaterial = blackEdgeMaterial;
+
+            GameObject screen = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            screen.name = "Screen";
+            Destroy(screen.GetComponent<Collider>());
+            screen.transform.SetParent(buildProgressPanel.transform, false);
+            buildProgressPanelMaterial = new Material(FindPureUnlitTextureShader());
+            ConfigurePureUnlitMaterial(buildProgressPanelMaterial);
+            screen.GetComponent<Renderer>().sharedMaterial = buildProgressPanelMaterial;
+        }
+
+        LayoutBuildProgressPanel();
+        buildProgressPanel.SetActive(true);
+        UpdateMazeBuildProgressPanelPose(true);
+    }
+
+    void LayoutBuildProgressPanel()
+    {
+        if (buildProgressPanel == null) return;
+        float aspect = (fbWidth > 0) ? (float)fbHeight / fbWidth : 0.75f;
+        float w = buildPanelWidth;
+        float h = w * aspect;
+        Transform bezel = buildProgressPanel.transform.Find("Bezel");
+        Transform screen = buildProgressPanel.transform.Find("Screen");
+        if (bezel != null)
+        {
+            bezel.localPosition = new Vector3(0f, 0f, 0.006f);
+            bezel.localScale = new Vector3(w + 0.02f, h + 0.02f, 0.01f);
+        }
+        if (screen != null)
+        {
+            screen.localPosition = Vector3.zero;
+            screen.localScale = new Vector3(w, h, 1f);
+        }
+        if (buildProgressPanelMaterial != null) buildProgressPanelMaterial.mainTexture = mac2DMapTex;
+    }
+
+    void HideBuildProgressPanel()
+    {
+        if (buildProgressPanel != null) buildProgressPanel.SetActive(false);
+    }
+
+    /// <summary>Lazy-follow placement: the window drifts to stay in front of the head (comfortable in VR).</summary>
+    void UpdateMazeBuildProgressPanelPose(bool snap)
+    {
+        if (buildProgressPanel == null || !buildProgressPanel.activeSelf || activePlayerHeadOrBody == null) return;
+        Transform head = activePlayerHeadOrBody;
+        Vector3 flatFwd = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+        if (flatFwd.sqrMagnitude < 1e-4f) flatFwd = Vector3.ProjectOnPlane(head.up, Vector3.up);
+        flatFwd.Normalize();
+
+        Vector3 targetPos = head.position + flatFwd * buildPanelDistance + Vector3.down * 0.08f;
+        Quaternion targetRot = Quaternion.LookRotation(flatFwd, Vector3.up);
+
+        if (snap)
+        {
+            buildPanelSmoothedPos = targetPos;
+            buildPanelSmoothedRot = targetRot;
+        }
+        else
+        {
+            float k = 1f - Mathf.Exp(-Time.deltaTime * 4.0f);
+            buildPanelSmoothedPos = Vector3.Lerp(buildPanelSmoothedPos, targetPos, k);
+            buildPanelSmoothedRot = Quaternion.Slerp(buildPanelSmoothedRot, targetRot, k);
+        }
+        buildProgressPanel.transform.SetPositionAndRotation(buildPanelSmoothedPos, buildPanelSmoothedRot);
+    }
+
+    /// <summary>Draws "Building maze..." plus a classic Mac striped progress bar into the 36px title bar.</summary>
+    void DrawBuildProgressTopBar2D()
+    {
+        if (fbPixels == null) return;
+        FillRectFB(0, 0, fbWidth, TOP_BAR_HEIGHT, 0);
+        FillRectFB(0, 0, fbWidth, 2, 1);
+        FillRectFB(0, TOP_BAR_HEIGHT - 2, fbWidth, 2, 1);
+        FillRectFB(0, 0, 2, TOP_BAR_HEIGHT, 1);
+        FillRectFB(fbWidth - 2, 0, 2, TOP_BAR_HEIGHT, 1);
+
+        string label = string.IsNullOrEmpty(mazeBuildStatusText) ? "Building maze..." : mazeBuildStatusText;
+        int textY = (TOP_BAR_HEIGHT - 14) / 2;
+        DrawChicagoTextFB(12, textY, label, 1);
+
+        int labelW = MeasureChicagoText("Building walls...") + 24;
+        int barX = Mathf.Max(labelW, 150);
+        int barW = fbWidth - barX - 14;
+        int barH = 14;
+        int barY = (TOP_BAR_HEIGHT - barH) / 2;
+        if (barW < 20) return;
+
+        // 1px black frame, white interior, filled with black up to progress
+        FillRectFB(barX, barY, barW, 1, 1);
+        FillRectFB(barX, barY + barH - 1, barW, 1, 1);
+        FillRectFB(barX, barY, 1, barH, 1);
+        FillRectFB(barX + barW - 1, barY, 1, barH, 1);
+        int innerW = barW - 4;
+        int filled = Mathf.RoundToInt(innerW * mazeBuildProgress01);
+        FillRectFB(barX + 2, barY + 2, filled, barH - 4, 1);
+    }
+
+    IEnumerator BuildMazeGeometryRoutine(bool asyncHiddenBuild)
+    {
+        // Ensure upper narrow walkway (including its 0.12m floor slab thickness) always sits cleanly above lower archway roofs and edge bars
+        upperFloorY = Mathf.Max(upperFloorY, tunnelArchHeight + 0.25f);
+        lastBuiltStyle = architectureStyle;
+
+        GameObject previousRoot = mazeRoot;
+        mazeRoot = new GameObject("MazeGeometryRoot");
+        if (asyncHiddenBuild)
+        {
+            // Build invisibly; old maze stays visible until the swap
+            mazeRoot.SetActive(false);
+            if (pendingOldMazeRoot != null && pendingOldMazeRoot != previousRoot) Destroy(pendingOldMazeRoot);
+            pendingOldMazeRoot = previousRoot;
+        }
+        else if (previousRoot != null)
+        {
+            previousRoot.SetActive(false); // remove old colliders from physics immediately; Destroy() is deferred to end of frame
+            Destroy(previousRoot);
+        }
+
+        breadcrumbMeshes.Clear();
+        rampBreadcrumbMeshes.Clear();
+        stairFloorColliders.Clear();
+        walkableTeleportColliders.Clear();
+        bridgeCells.Clear();
+        lastBridgeSortLayer = -1;
+
+        int rawMazeW = MazeData.MaxCol * TILE_STRIDE + 1;
+        int rawMazeH = MazeData.MaxRow * TILE_STRIDE + 1;
+        int canvasW = Mathf.Max(481, rawMazeW + MARGIN_X * 2);
+        int canvasMazeAreaH = Mathf.Max(317, rawMazeH + MARGIN_Y * 2);
+        mazeOffsetX = (canvasW - rawMazeW) / 2;
+        mazeOffsetY = TOP_BAR_HEIGHT + (canvasMazeAreaH - rawMazeH) / 2;
+
+        InitFramebuffer(canvasW, TOP_BAR_HEIGHT + canvasMazeAreaH + BOT_BAR_HEIGHT);
+
+        int minR = fillUnoccupiedWithCheckerboard ? 0 : 1;
+        int maxR = fillUnoccupiedWithCheckerboard ? MazeData.MaxRow + 1 : MazeData.MaxRow;
+        int minC = fillUnoccupiedWithCheckerboard ? 0 : 1;
+        int maxC = fillUnoccupiedWithCheckerboard ? MazeData.MaxCol + 1 : MazeData.MaxCol;
+
+        int cellUnits = (maxR - minR + 1) * (maxC - minC + 1);
+        int wallUnits = (MazeData.MaxRow + 1) * 3;
+        int combineUnits = 64;
+        mazeBuildTotalUnits = cellUnits + wallUnits + combineUnits;
+        mazeBuildDoneUnits = 0;
+
+        if (asyncHiddenBuild && mazeBuildRevealCellsOnMap)
+        {
+            // Empty Mac desktop gray canvas: the maze is drawn in cell-by-cell as it is built
+            FillGrayRectFB(0, 0, fbWidth, fbHeight);
+            DrawBottomButtonsBar2D();
+            LayoutBuildProgressPanel();
+            mazeBuildStatusText = "Building floors...";
+            OnBuildYield();
+        }
+
+        for (int r = minR; r <= maxR; r++)
+        {
+            for (int c = minC; c <= maxC; c++)
+            {
+                bool insideGrid = (r >= 1 && r <= MazeData.MaxRow && c >= 1 && c <= MazeData.MaxCol);
+                BuildSingleMazeCell(r, c, insideGrid);
+                if (asyncHiddenBuild && insideGrid && mazeBuildRevealCellsOnMap) DrawSquare2D(r, c);
+                AdvanceBuildProgress(1);
+
+                if (BuildBudgetExceeded())
+                {
+                    OnBuildYield();
+                    yield return null;
+                    buildFrameStopwatch.Restart();
+                }
+            }
+        }
+
+        if (architectureStyle == WallArchitectureStyle.FlatEdgedMac1Bit)
+        {
+            mazeBuildStatusText = "Building walls...";
+            yield return BuildSeamlessFlatWallsWithPhysicalOutlinesRoutine();
+        }
+        else
+        {
+            AdvanceBuildProgress(wallUnits);
+        }
+
+        if (asyncHiddenBuild && mazeBuildRevealCellsOnMap)
+        {
+            // Maze outline frame around the finished map
+            FillRectFB(mazeOffsetX - 1, mazeOffsetY - 1, MazeData.MaxCol * TILE_STRIDE + 2, 1, 1);
+            FillRectFB(mazeOffsetX - 1, mazeOffsetY + MazeData.MaxRow * TILE_STRIDE, MazeData.MaxCol * TILE_STRIDE + 2, 1, 1);
+            FillRectFB(mazeOffsetX - 1, mazeOffsetY - 1, 1, MazeData.MaxRow * TILE_STRIDE + 2, 1);
+            FillRectFB(mazeOffsetX + MazeData.MaxCol * TILE_STRIDE, mazeOffsetY - 1, 1, MazeData.MaxRow * TILE_STRIDE + 2, 1);
+        }
+
+        float markerOffsetY = Mathf.Max(0.55f, wallHeight * 0.65f);
+        float startY = GetLayerBaseFloorY(MazeData.StartPos.layer) + markerOffsetY;
+        float endY   = GetLayerBaseFloorY(MazeData.EndPos.layer) + markerOffsetY;
+        startMarkerRenderer = SpawnMarkerPrimitive(PrimitiveType.Sphere, MazeData.StartPos.r, MazeData.StartPos.c, startY, "StartSphere_Marker");
+        endMarkerRenderer   = SpawnMarkerPrimitive(PrimitiveType.Cube, MazeData.EndPos.r, MazeData.EndPos.c, endY, "GoalCube_Marker");
+
+        mazeBuildStatusText = "Optimizing meshes...";
+        yield return CombineStaticMazeMeshesRoutine(combineUnits);
+        ApplyBridgeInteriorShadowFlags();
+        RegisterSingleCombinedTeleportationArea();
+        RegisterNonEuclideanShadowCasters();
+    }
+
+    void BuildSingleMazeCell(int r, int c, bool insideGrid)
+    {
+        bool isRampCell = insideGrid && MazeData.IsRamp(r, c);
+        int wBaseOpen   = insideGrid ? (MazeData.GetSquare(r, c, AmazingMazeData.LAYER_WIDE_BASE) & 0x0F) : 0;
+        int wBridgeOpen = insideGrid ? (MazeData.GetSquare(r, c, AmazingMazeData.LAYER_WIDE_BRIDGE) & 0x0F) : 0;
+        int nBaseOpen   = insideGrid ? (MazeData.GetSquare(r, c, AmazingMazeData.LAYER_NARROW_BASE) & 0x0F) : 0;
+        int nBridgeOpen = insideGrid ? (MazeData.GetSquare(r, c, AmazingMazeData.LAYER_NARROW_BRIDGE) & 0x0F) : 0;
+
+        if (isRampCell)
+        {
+            BuildTaperedRampStairsCell(r, c, wBaseOpen, nBaseOpen);
+            return;
+        }
+
+        // 1. LOWER WIDE PLANE (y = 0m)
+        if (wBaseOpen == 0 && wBridgeOpen == 0)
+        {
+            if (fillUnoccupiedWithCheckerboard)
+                BuildUnoccupiedCheckerboardCell(r, c);
+        }
+        else if (wBridgeOpen != 0)
+        {
+            BuildSimultaneousNonEuclideanBridgeCell(r, c, wBaseOpen, wBridgeOpen, isNarrowPlane: false);
+        }
+        else
+        {
+            BuildWideCellFloorAndBreadcrumbs(mazeRoot.transform, r, c, AmazingMazeData.LAYER_WIDE_BASE, whiteFloorMaterial, blackBreadcrumbMaterial, true);
+            if (architectureStyle == WallArchitectureStyle.CycladicRounded)
+                BuildCycladicCellWalls(r, c, wBaseOpen);
+        }
+
+        // 2. UPPER NARROW PLANE (y = upperFloorY)
+        if (nBridgeOpen != 0)
+        {
+            BuildSimultaneousNonEuclideanBridgeCell(r, c, nBaseOpen, nBridgeOpen, isNarrowPlane: true);
+        }
+        else if (nBaseOpen != 0)
+        {
+            BuildUpperNarrowCorridorCell(r, c, nBaseOpen);
+        }
     }
 
     void RepositionPlayerAtStart()
@@ -2032,97 +2519,14 @@ public class AmazingMazeBuilder3D : MonoBehaviour
      * ============================================================================ */
     public void RebuildMazeGeometryOnly()
     {
-        // Ensure upper narrow walkway (including its 0.12m floor slab thickness) always sits cleanly above lower archway roofs and edge bars
-        upperFloorY = Mathf.Max(upperFloorY, tunnelArchHeight + 0.25f);
-        lastBuiltStyle = architectureStyle;
-        if (mazeRoot != null)
-        {
-            mazeRoot.SetActive(false); // remove old colliders from physics immediately; Destroy() is deferred to end of frame
-            Destroy(mazeRoot);
-        }
-        mazeRoot = new GameObject("MazeGeometryRoot");
-        breadcrumbMeshes.Clear();
-        rampBreadcrumbMeshes.Clear();
-        stairFloorColliders.Clear();
-        walkableTeleportColliders.Clear();
-        bridgeCells.Clear();
-        lastBridgeSortLayer = -1;
-
-        int rawMazeW = MazeData.MaxCol * TILE_STRIDE + 1;
-        int rawMazeH = MazeData.MaxRow * TILE_STRIDE + 1;
-        int canvasW = Mathf.Max(481, rawMazeW + MARGIN_X * 2);
-        int canvasMazeAreaH = Mathf.Max(317, rawMazeH + MARGIN_Y * 2);
-        mazeOffsetX = (canvasW - rawMazeW) / 2;
-        mazeOffsetY = TOP_BAR_HEIGHT + (canvasMazeAreaH - rawMazeH) / 2;
-
-        InitFramebuffer(canvasW, TOP_BAR_HEIGHT + canvasMazeAreaH + BOT_BAR_HEIGHT);
-
-        int minR = fillUnoccupiedWithCheckerboard ? 0 : 1;
-        int maxR = fillUnoccupiedWithCheckerboard ? MazeData.MaxRow + 1 : MazeData.MaxRow;
-        int minC = fillUnoccupiedWithCheckerboard ? 0 : 1;
-        int maxC = fillUnoccupiedWithCheckerboard ? MazeData.MaxCol + 1 : MazeData.MaxCol;
-
-        for (int r = minR; r <= maxR; r++)
-        {
-            for (int c = minC; c <= maxC; c++)
-            {
-                bool insideGrid = (r >= 1 && r <= MazeData.MaxRow && c >= 1 && c <= MazeData.MaxCol);
-                bool isRampCell = insideGrid && MazeData.IsRamp(r, c);
-                int wBaseOpen   = insideGrid ? (MazeData.GetSquare(r, c, AmazingMazeData.LAYER_WIDE_BASE) & 0x0F) : 0;
-                int wBridgeOpen = insideGrid ? (MazeData.GetSquare(r, c, AmazingMazeData.LAYER_WIDE_BRIDGE) & 0x0F) : 0;
-                int nBaseOpen   = insideGrid ? (MazeData.GetSquare(r, c, AmazingMazeData.LAYER_NARROW_BASE) & 0x0F) : 0;
-                int nBridgeOpen = insideGrid ? (MazeData.GetSquare(r, c, AmazingMazeData.LAYER_NARROW_BRIDGE) & 0x0F) : 0;
-
-                if (isRampCell)
-                {
-                    BuildTaperedRampStairsCell(r, c, wBaseOpen, nBaseOpen);
-                    continue;
-                }
-
-                // 1. LOWER WIDE PLANE (y = 0m)
-                if (wBaseOpen == 0 && wBridgeOpen == 0)
-                {
-                    if (fillUnoccupiedWithCheckerboard)
-                        BuildUnoccupiedCheckerboardCell(r, c);
-                }
-                else if (wBridgeOpen != 0)
-                {
-                    BuildSimultaneousNonEuclideanBridgeCell(r, c, wBaseOpen, wBridgeOpen, isNarrowPlane: false);
-                }
-                else
-                {
-                    BuildWideCellFloorAndBreadcrumbs(mazeRoot.transform, r, c, AmazingMazeData.LAYER_WIDE_BASE, whiteFloorMaterial, blackBreadcrumbMaterial, true);
-                    if (architectureStyle == WallArchitectureStyle.CycladicRounded)
-                        BuildCycladicCellWalls(r, c, wBaseOpen);
-                }
-
-                // 2. UPPER NARROW PLANE (y = upperFloorY)
-                if (nBridgeOpen != 0)
-                {
-                    BuildSimultaneousNonEuclideanBridgeCell(r, c, nBaseOpen, nBridgeOpen, isNarrowPlane: true);
-                }
-                else if (nBaseOpen != 0)
-                {
-                    BuildUpperNarrowCorridorCell(r, c, nBaseOpen);
-                }
-            }
-        }
-
-        if (architectureStyle == WallArchitectureStyle.FlatEdgedMac1Bit)
-        {
-            BuildSeamlessFlatWallsWithPhysicalOutlines();
-        }
-
-        float markerOffsetY = Mathf.Max(0.55f, wallHeight * 0.65f);
-        float startY = GetLayerBaseFloorY(MazeData.StartPos.layer) + markerOffsetY;
-        float endY   = GetLayerBaseFloorY(MazeData.EndPos.layer) + markerOffsetY;
-        startMarkerRenderer = SpawnMarkerPrimitive(PrimitiveType.Sphere, MazeData.StartPos.r, MazeData.StartPos.c, startY, "StartSphere_Marker");
-        endMarkerRenderer   = SpawnMarkerPrimitive(PrimitiveType.Cube, MazeData.EndPos.r, MazeData.EndPos.c, endY, "GoalCube_Marker");
-
-        CombineStaticMazeMeshes();
-        ApplyBridgeInteriorShadowFlags();
-        RegisterSingleCombinedTeleportationArea();
-        RegisterNonEuclideanShadowCasters();
+        // Synchronous build (startup / style toggle): budget is unlimited so the routine never yields mid-way
+        double savedBudget = buildFrameBudgetMs;
+        int savedBatch = buildDestroyBatchSize;
+        buildFrameBudgetMs = double.MaxValue;
+        buildDestroyBatchSize = int.MaxValue;
+        RunEnumeratorToCompletion(BuildMazeGeometryRoutine(asyncHiddenBuild: false));
+        buildFrameBudgetMs = savedBudget;
+        buildDestroyBatchSize = savedBatch;
     }
 
     /* ============================================================================
@@ -2278,8 +2682,13 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     void CombineStaticMazeMeshes()
     {
+        RunEnumeratorToCompletion(CombineStaticMazeMeshesRoutine(0));
+    }
+
+    IEnumerator CombineStaticMazeMeshesRoutine(int progressUnits)
+    {
         combinedMazeRenderers.Clear();
-        if (mazeRoot == null) return;
+        if (mazeRoot == null) yield break;
 
         // Collect all dynamic breadcrumb GameObjects so they are excluded from static mesh combining
         HashSet<GameObject> excludedObjects = new HashSet<GameObject>();
@@ -2317,8 +2726,20 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         List<Mesh> instantiatedMeshesToDestroy = new List<Mesh>(12000);
 
         MeshRenderer[] allRenderers = mazeRoot.GetComponentsInChildren<MeshRenderer>(true);
+        int gatherProgressUnits = progressUnits / 4;
+        int gatherUnitsGiven = 0;
         for (int i = 0; i < allRenderers.Length; i++)
         {
+            if ((i & 255) == 0 && BuildBudgetExceeded())
+            {
+                int target = gatherProgressUnits * i / Mathf.Max(1, allRenderers.Length);
+                AdvanceBuildProgress(target - gatherUnitsGiven);
+                gatherUnitsGiven = target;
+                OnBuildYield();
+                yield return null;
+                buildFrameStopwatch.Restart();
+            }
+
             MeshRenderer mr = allRenderers[i];
             if (mr == null) continue;
             GameObject go = mr.gameObject;
@@ -2355,6 +2776,16 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                 Destroy(mf);
             }
         }
+        AdvanceBuildProgress(gatherProgressUnits - gatherUnitsGiven);
+
+        // Combine in bounded chunks so no single frame performs a giant CombineMeshes call
+        const int MaxInstancesPerChunk = 1536;
+        int totalChunks = 0;
+        foreach (var kvp in combineGroups)
+            totalChunks += (kvp.Value.Count + MaxInstancesPerChunk - 1) / MaxInstancesPerChunk;
+        int combineProgressUnits = progressUnits / 2;
+        int combineUnitsGiven = 0;
+        int chunksDone = 0;
 
         foreach (var kvp in combineGroups)
         {
@@ -2362,41 +2793,90 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             List<CombineInstance> instances = kvp.Value;
             if (instances.Count == 0) continue;
 
-            GameObject combinedObj = new GameObject($"CombinedMaze_{mat.name}");
-            combinedObj.transform.SetParent(mazeRoot.transform, false);
-            combinedObj.transform.position = Vector3.zero;
-            combinedObj.transform.rotation = Quaternion.identity;
-            combinedObj.transform.localScale = Vector3.one;
-
-            Mesh combinedMesh = new Mesh
+            for (int start = 0; start < instances.Count; start += MaxInstancesPerChunk)
             {
-                name = $"CombinedMesh_{mat.name}",
-                indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
-            };
-            combinedMesh.CombineMeshes(instances.ToArray(), true, true, false);
-            combinedMesh.RecalculateBounds();
+                int count = Mathf.Min(MaxInstancesPerChunk, instances.Count - start);
+                CombineInstance[] chunk = instances.GetRange(start, count).ToArray();
 
-            MeshFilter cmf = combinedObj.AddComponent<MeshFilter>();
-            cmf.sharedMesh = combinedMesh;
+                GameObject combinedObj = new GameObject($"CombinedMaze_{mat.name}_{start / MaxInstancesPerChunk}");
+                combinedObj.transform.SetParent(mazeRoot.transform, false);
+                combinedObj.transform.position = Vector3.zero;
+                combinedObj.transform.rotation = Quaternion.identity;
+                combinedObj.transform.localScale = Vector3.one;
 
-            MeshRenderer cmr = combinedObj.AddComponent<MeshRenderer>();
-            cmr.sharedMaterial = mat;
-            cmr.shadowCastingMode = UseUnityShadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
-            cmr.receiveShadows = UseUnityShadows;
-            combinedMazeRenderers.Add(cmr); // shared-channel caster for the custom non-Euclidean shadow pass
+                Mesh combinedMesh = new Mesh
+                {
+                    name = $"CombinedMesh_{mat.name}",
+                    indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
+                };
+                combinedMesh.CombineMeshes(chunk, true, true, false);
+                combinedMesh.RecalculateBounds();
+
+                MeshFilter cmf = combinedObj.AddComponent<MeshFilter>();
+                cmf.sharedMesh = combinedMesh;
+
+                MeshRenderer cmr = combinedObj.AddComponent<MeshRenderer>();
+                cmr.sharedMaterial = mat;
+                cmr.shadowCastingMode = UseUnityShadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+                cmr.receiveShadows = UseUnityShadows;
+                combinedMazeRenderers.Add(cmr); // shared-channel caster for the custom non-Euclidean shadow pass
+
+                chunksDone++;
+                int target = combineProgressUnits * chunksDone / Mathf.Max(1, totalChunks);
+                AdvanceBuildProgress(target - combineUnitsGiven);
+                combineUnitsGiven = target;
+
+                if (BuildBudgetExceeded())
+                {
+                    OnBuildYield();
+                    yield return null;
+                    buildFrameStopwatch.Restart();
+                }
+            }
         }
+        AdvanceBuildProgress(combineProgressUnits - combineUnitsGiven);
+
+        // Destroy the now-redundant individual pieces in batches (Destroy cost lands at end of frame)
+        int destroyProgressUnits = progressUnits - gatherProgressUnits - combineProgressUnits;
+        int totalToDestroy = visualOnlyToDestroy.Count + instantiatedMeshesToDestroy.Count;
+        int destroyedSoFar = 0;
+        int destroyUnitsGiven = 0;
+        int batchCounter = 0;
 
         for (int i = 0; i < visualOnlyToDestroy.Count; i++)
         {
             if (visualOnlyToDestroy[i] != null)
                 Destroy(visualOnlyToDestroy[i]);
+            destroyedSoFar++;
+            if (++batchCounter >= buildDestroyBatchSize)
+            {
+                batchCounter = 0;
+                int target = destroyProgressUnits * destroyedSoFar / Mathf.Max(1, totalToDestroy);
+                AdvanceBuildProgress(target - destroyUnitsGiven);
+                destroyUnitsGiven = target;
+                OnBuildYield();
+                yield return null;
+                buildFrameStopwatch.Restart();
+            }
         }
 
         for (int i = 0; i < instantiatedMeshesToDestroy.Count; i++)
         {
             if (instantiatedMeshesToDestroy[i] != null)
                 Destroy(instantiatedMeshesToDestroy[i]);
+            destroyedSoFar++;
+            if (++batchCounter >= buildDestroyBatchSize)
+            {
+                batchCounter = 0;
+                int target = destroyProgressUnits * destroyedSoFar / Mathf.Max(1, totalToDestroy);
+                AdvanceBuildProgress(target - destroyUnitsGiven);
+                destroyUnitsGiven = target;
+                OnBuildYield();
+                yield return null;
+                buildFrameStopwatch.Restart();
+            }
         }
+        AdvanceBuildProgress(destroyProgressUnits - destroyUnitsGiven);
     }
 
     void BuildSimultaneousNonEuclideanBridgeCell(int r, int c, int baseOpenMask, int bridgeOpenMask, bool isNarrowPlane)
@@ -2823,6 +3303,11 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     void BuildSeamlessFlatWallsWithPhysicalOutlines()
     {
+        RunEnumeratorToCompletion(BuildSeamlessFlatWallsWithPhysicalOutlinesRoutine());
+    }
+
+    IEnumerator BuildSeamlessFlatWallsWithPhysicalOutlinesRoutine()
+    {
         int R = MazeData.MaxRow;
         int C = MazeData.MaxCol;
 
@@ -2924,6 +3409,14 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
                 CreateWallColliderWorld(wallsRoot.transform, mid, new Vector3(cellSize, 4.5f, wt));
             }
+
+            AdvanceBuildProgress(1);
+            if (BuildBudgetExceeded())
+            {
+                OnBuildYield();
+                yield return null;
+                buildFrameStopwatch.Restart();
+            }
         }
 
         for (int r = 1; r <= R; r++)
@@ -2946,7 +3439,16 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
                 CreateWallColliderWorld(wallsRoot.transform, mid, new Vector3(wt, 4.5f, cellSize));
             }
+
+            AdvanceBuildProgress(1);
+            if (BuildBudgetExceeded())
+            {
+                OnBuildYield();
+                yield return null;
+                buildFrameStopwatch.Restart();
+            }
         }
+        AdvanceBuildProgress(1); // balance: vertical-wall loop has R rows vs R+1 budgeted units
 
         // Build all vertex posts (both normal 0.85m posts AND 2.01m Archway Pillars) using exact hWall/vWall topology!
         for (int vr = 0; vr <= R; vr++)
@@ -3057,6 +3559,14 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                     DrawPillarQuadrantVerticalEdge(1, -1, brSE, hasS, hasE); // SE quadrant
                     DrawPillarQuadrantVerticalEdge(-1, -1, brSW, hasS, hasW); // SW quadrant
                 }
+            }
+
+            AdvanceBuildProgress(1);
+            if (BuildBudgetExceeded())
+            {
+                OnBuildYield();
+                yield return null;
+                buildFrameStopwatch.Restart();
             }
         }
     }
@@ -4116,6 +4626,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         {
             levelSolveCounts[i] = PlayerPrefs.GetInt($"Amazing_Solves_L{i}", 0);
             levelBestTimes[i]   = PlayerPrefs.GetFloat($"Amazing_BestTime_L{i}", 0f);
+            levelTotalTimes[i]  = PlayerPrefs.GetFloat($"Amazing_TotalTime_L{i}", 0f);
+            levelTimedSolves[i] = PlayerPrefs.GetInt($"Amazing_TimedSolves_L{i}", 0);
         }
     }
 
@@ -4124,6 +4636,34 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         if (lvl < 0 || lvl >= 4) return;
         PlayerPrefs.SetInt($"Amazing_Solves_L{lvl}", levelSolveCounts[lvl]);
         PlayerPrefs.SetFloat($"Amazing_BestTime_L{lvl}", levelBestTimes[lvl]);
+        PlayerPrefs.SetFloat($"Amazing_TotalTime_L{lvl}", levelTotalTimes[lvl]);
+        PlayerPrefs.SetInt($"Amazing_TimedSolves_L{lvl}", levelTimedSolves[lvl]);
+        PlayerPrefs.Save();
+    }
+
+    float GetLevelAverageTime(int lvl)
+    {
+        if (lvl < 0 || lvl >= 4) return 0f;
+        if (levelTimedSolves[lvl] > 0 && levelTotalTimes[lvl] > 0f)
+            return levelTotalTimes[lvl] / levelTimedSolves[lvl];
+        if (levelSolveCounts[lvl] == 1 && levelBestTimes[lvl] > 0f)
+            return levelBestTimes[lvl];
+        return 0f;
+    }
+
+    void ClearAllPersistentStats()
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            levelSolveCounts[i] = 0;
+            levelBestTimes[i] = 0f;
+            levelTotalTimes[i] = 0f;
+            levelTimedSolves[i] = 0;
+            PlayerPrefs.DeleteKey($"Amazing_Solves_L{i}");
+            PlayerPrefs.DeleteKey($"Amazing_BestTime_L{i}");
+            PlayerPrefs.DeleteKey($"Amazing_TotalTime_L{i}");
+            PlayerPrefs.DeleteKey($"Amazing_TimedSolves_L{i}");
+        }
         PlayerPrefs.Save();
     }
 
@@ -4718,13 +5258,22 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     void OnMazeSolvedVictory()
     {
         mazeSolvedState = true;
+        showVictoryPenguin = true;
         int lvl = Mathf.Clamp(skillLevel, 0, 3);
-        levelSolveCounts[lvl]++;
-        if (levelBestTimes[lvl] <= 0.01f || currentMazeElapsedSeconds < levelBestTimes[lvl])
+        if (!solutionUsedThisMaze)
         {
-            levelBestTimes[lvl] = currentMazeElapsedSeconds;
+            levelSolveCounts[lvl]++;
+            if (levelBestTimes[lvl] <= 0.01f || currentMazeElapsedSeconds < levelBestTimes[lvl])
+            {
+                levelBestTimes[lvl] = currentMazeElapsedSeconds;
+            }
+            if (currentMazeElapsedSeconds > 0f)
+            {
+                levelTotalTimes[lvl] += currentMazeElapsedSeconds;
+                levelTimedSolves[lvl]++;
+            }
+            SavePersistentStats(lvl);
         }
-        SavePersistentStats(lvl);
 
         EnsureProceduralAudioAndWind();
         if (fanfareAudioSource != null && victoryFanfareClip != null)
@@ -4827,6 +5376,14 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     /* ============================================================================
      * INTERACTIVE WRIST MAP TABLET BUTTONS (RIGHT CONTROLLER RAY + DESKTOP CLICK)
      * ============================================================================ */
+    void GetStatsModalRect(out int x0, out int y0, out int w, out int h)
+    {
+        w = Mathf.Min(360, fbWidth - 24);
+        h = Mathf.Min(232, fbHeight - 24);
+        x0 = (fbWidth - w) / 2;
+        y0 = (fbHeight - h) / 2;
+    }
+
     void GetWristButtonRect(int btnIndex, out int x0, out int y0, out int w, out int h)
     {
         int barTop = fbHeight - BOT_BAR_HEIGHT;
@@ -4850,7 +5407,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             x0 = fbWidth - 246;
             y0 = barTop + (BOT_BAR_HEIGHT - h) / 2;
         }
-        else
+        else if (btnIndex == 5)
         {
             // "Solution" / "Hide" Macintosh Rounded-Rect Button
             w = 114;
@@ -4858,10 +5415,66 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             x0 = fbWidth - 122;
             y0 = barTop + (BOT_BAR_HEIGHT - h) / 2;
         }
+        else if (btnIndex == 6)
+        {
+            // Top-right Trophy Icon Button in Stats Bar
+            w = 24;
+            h = 24;
+            x0 = fbWidth - 30;
+            y0 = (TOP_BAR_HEIGHT - h) / 2;
+        }
+        else if (btnIndex == 8 || btnIndex == 9)
+        {
+            GetStatsModalRect(out int mx, out int my, out int mw, out int mh);
+            h = 26;
+            int by = my + mh - h - 12;
+            if (confirmingStatsReset)
+            {
+                w = 78;
+                x0 = (btnIndex == 8) ? (mx + mw - 12 - w) : (mx + mw - 12 - w * 2 - 8);
+            }
+            else
+            {
+                w = (btnIndex == 8) ? 104 : 84;
+                x0 = (btnIndex == 8) ? (mx + 14) : (mx + mw - 14 - w);
+            }
+            y0 = by;
+        }
+        else
+        {
+            x0 = 0; y0 = 0; w = 0; h = 0;
+        }
     }
 
     int HitTestWristButton(int fbX, int fbY)
     {
+        if (showingStatsPage)
+        {
+            for (int i = 8; i <= 9; i++)
+            {
+                GetWristButtonRect(i, out int bx, out int by, out int bw, out int bh);
+                if (fbX >= bx && fbX < bx + bw && fbY >= by && fbY < by + bh)
+                    return i;
+            }
+            GetStatsModalRect(out int mx, out int my, out int mw, out int mh);
+            if (fbX < mx || fbX >= mx + mw || fbY < my || fbY >= my + mh)
+                return 10; // Click outside modal closes stats page
+            return -1;
+        }
+
+        // Top-right Trophy button
+        GetWristButtonRect(6, out int tx, out int ty, out int tw, out int th);
+        if (fbX >= tx && fbX < tx + tw && fbY >= ty && fbY < ty + th)
+            return 6;
+
+        // Post-win tap on maze area toggles victory penguin visibility
+        if (mazeSolvedState && fbY >= TOP_BAR_HEIGHT && fbY < fbHeight - BOT_BAR_HEIGHT)
+            return 7;
+
+        // Clicking/tapping the map while showing solution hides it immediately
+        if (isShowingSolution && fbY >= TOP_BAR_HEIGHT && fbY < fbHeight - BOT_BAR_HEIGHT)
+            return 11;
+
         if (fbY < fbHeight - BOT_BAR_HEIGHT) return -1;
         for (int i = 0; i < 6; i++)
         {
@@ -4874,6 +5487,31 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     void ExecuteWristButtonAction(int btnIndex)
     {
+        if (isGeneratingMaze) return;
+        if (showingStatsPage)
+        {
+            PlayClickBlipSound();
+            if (btnIndex == 8)
+            {
+                if (!confirmingStatsReset) confirmingStatsReset = true;
+                else { ClearAllPersistentStats(); confirmingStatsReset = false; }
+                RenderEntireMaze2D();
+            }
+            else if (btnIndex == 9)
+            {
+                if (confirmingStatsReset) confirmingStatsReset = false;
+                else showingStatsPage = false;
+                RenderEntireMaze2D();
+            }
+            else if (btnIndex == 10)
+            {
+                confirmingStatsReset = false;
+                showingStatsPage = false;
+                RenderEntireMaze2D();
+            }
+            return;
+        }
+
         if (btnIndex >= 0 && btnIndex <= 3)
         {
             // Radio button: select skill level (Easy..Hard) without immediately regenerating the maze
@@ -4888,6 +5526,25 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         {
             // "Solution" button: toggle temporary solution display
             ToggleSolutionDisplay();
+        }
+        else if (btnIndex == 6)
+        {
+            PlayClickBlipSound();
+            confirmingStatsReset = false;
+            showingStatsPage = true;
+            RenderEntireMaze2D();
+        }
+        else if (btnIndex == 7 && mazeSolvedState)
+        {
+            showVictoryPenguin = !showVictoryPenguin;
+            RenderEntireMaze2D();
+        }
+        else if (btnIndex == 11 && isShowingSolution)
+        {
+            isShowingSolution = false;
+            solutionTimerRemaining = 0f;
+            activeSolutionNodes.Clear();
+            RenderEntireMaze2D();
         }
     }
 
@@ -5029,10 +5686,12 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         fbHeight = h;
         fbPixels = new byte[w * h];
         fbColors = new Color32[w * h];
+        if (mac2DMapTex != null) Destroy(mac2DMapTex);
         mac2DMapTex = new Texture2D(w, h, TextureFormat.RGBA32, false);
         mac2DMapTex.filterMode = FilterMode.Point;
         mac2DMapTex.wrapMode = TextureWrapMode.Clamp;
         if (wristMapMaterial != null) wristMapMaterial.mainTexture = mac2DMapTex;
+        if (buildProgressPanelMaterial != null) buildProgressPanelMaterial.mainTexture = mac2DMapTex;
     }
 
     void SetPixelFB(int x, int y, byte val)
@@ -5236,21 +5895,25 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             {
                 DrawWideCorridor(wBaseOpen);
                 DrawOccupiedSubLayer(AmazingMazeData.LAYER_WIDE_BASE);
+                DrawSolutionDotsForCellLayer(r, c, AmazingMazeData.LAYER_WIDE_BASE);
             }
             if (wBridgeOpen != 0)
             {
                 DrawWideOverpass(wBridgeOpen);
                 DrawOccupiedSubLayer(AmazingMazeData.LAYER_WIDE_BRIDGE);
+                DrawSolutionDotsForCellLayer(r, c, AmazingMazeData.LAYER_WIDE_BRIDGE);
             }
             if (nBaseOpen != 0)
             {
                 DrawNarrowCorridor(nBaseOpen);
                 DrawOccupiedSubLayer(AmazingMazeData.LAYER_NARROW_BASE);
+                DrawSolutionDotsForCellLayer(r, c, AmazingMazeData.LAYER_NARROW_BASE);
             }
             if (nBridgeOpen != 0)
             {
                 DrawNarrowOverpass(nBridgeOpen);
                 DrawOccupiedSubLayer(AmazingMazeData.LAYER_NARROW_BRIDGE);
+                DrawSolutionDotsForCellLayer(r, c, AmazingMazeData.LAYER_NARROW_BRIDGE);
             }
         }
         else
@@ -5358,6 +6021,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                     }
                 }
             }
+            DrawSolutionDotsForCellLayer(r, c, AmazingMazeData.LAYER_WIDE_BASE);
+            DrawSolutionDotsForCellLayer(r, c, AmazingMazeData.LAYER_NARROW_BASE);
         }
 
         if (r == MazeData.EndPos.r && c == MazeData.EndPos.c)
@@ -5665,6 +6330,24 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         return string.Format("{0:00}:{1:00}", mins, secs);
     }
 
+    private static readonly string[] TROPHY_ICON_14X14 = new string[]
+    {
+        "              ",
+        "  ##########  ",
+        "##############",
+        "# ########## #",
+        "#  ########  #",
+        "## ######## ##",
+        "   ########   ",
+        "    ######    ",
+        "      ##      ",
+        "      ##      ",
+        "      ##      ",
+        "    ######    ",
+        "  ##########  ",
+        "              "
+    };
+
     void DrawTopStatsBar2D()
     {
         // Classic 1984 Mac Window Header / Status Bar (36px tall) with crisp 2px border
@@ -5678,12 +6361,13 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         int solves = levelSolveCounts[statsLvl];
         float best = levelBestTimes[statsLvl];
 
+        string solvedPrefix = solutionUsedThisMaze ? "Solved (w/ Sol)" : "Solved!";
         string statusText = mazeSolvedState
-            ? string.Format("Solved!  Time: {0}   Solves: {1}   Best: {2}", FormatTimeMMSS(currentMazeElapsedSeconds), solves, FormatTimeMMSS(best))
+            ? string.Format("{0}  Time: {1}   Solves: {2}   Best: {3}", solvedPrefix, FormatTimeMMSS(currentMazeElapsedSeconds), solves, FormatTimeMMSS(best))
             : string.Format("Time: {0}    Lv.{1} Solves: {2}    Best: {3}", FormatTimeMMSS(currentMazeElapsedSeconds), statsLvl + 1, solves, FormatTimeMMSS(best));
 
         int textW = MeasureChicagoText(statusText);
-        int startX = Mathf.Max(8, (fbWidth - textW) / 2);
+        int startX = Mathf.Max(8, (fbWidth - 32 - textW) / 2);
         int startY = (TOP_BAR_HEIGHT - 14) / 2;
 
         if (mazeSolvedState)
@@ -5694,6 +6378,24 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         else
         {
             DrawChicagoTextFB(startX, startY, statusText, 1);
+        }
+
+        // Top-right 1-bit Trophy Icon Button
+        GetWristButtonRect(6, out int tx, out int ty, out int tw, out int th);
+        bool trophyInvert = (hoveredWristButtonIndex == 6) || showingStatsPage;
+        byte fg = (byte)(mazeSolvedState ? (trophyInvert ? 1 : 0) : (trophyInvert ? 0 : 1));
+        byte bg = (byte)(fg == 1 ? 0 : 1);
+        FillRectFB(tx, ty, tw, th, fg);
+        FillRectFB(tx + 2, ty + 2, tw - 4, th - 4, bg);
+        int ix = tx + (tw - 14) / 2;
+        int iy = ty + (th - 14) / 2;
+        for (int r = 0; r < 14; r++)
+        {
+            string row = TROPHY_ICON_14X14[r];
+            for (int c = 0; c < 14; c++)
+            {
+                if (row[c] == '#') SetPixelFB(ix + c, iy + r, fg);
+            }
         }
     }
 
@@ -5734,43 +6436,96 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         DrawMacRoundRectButtonFB(solX, solY, solW, solH, solLabel, solInvert);
     }
 
-    void DrawSolutionPathOverlay2D()
+    private Dictionary<(int r, int c, int layer), List<(int x, int y, int w, int h)>> solutionDotsByCellLayer =
+        new Dictionary<(int r, int c, int layer), List<(int x, int y, int w, int h)>>();
+
+    void BuildSolutionDotsMap()
     {
+        solutionDotsByCellLayer.Clear();
         if (!isShowingSolution || activeSolutionNodes == null || activeSolutionNodes.Count < 2)
             return;
 
-        // Draw crisp 1-bit dotted/dashed centerline along the shortest path from Player to Goal
         for (int i = 0; i < activeSolutionNodes.Count - 1; i++)
         {
             var a = activeSolutionNodes[i];
             var b = activeSolutionNodes[i + 1];
 
+            int dir = -1;
+            if (b.c == a.c - 1) dir = AmazingMazeData.DIR_LEFT;
+            else if (b.r == a.r + 1) dir = AmazingMazeData.DIR_DOWN;
+            else if (b.c == a.c + 1) dir = AmazingMazeData.DIR_RIGHT;
+            else if (b.r == a.r - 1) dir = AmazingMazeData.DIR_UP;
+
+            int outLayer = a.layer;
+            int inLayer = b.layer;
+            if (dir != -1)
+            {
+                var stepInfo = MazeData.CanMove(a.r, a.c, a.layer, dir);
+                if (stepInfo.HasValue)
+                {
+                    int otherBase = (AmazingMazeData.BaseLayerOfPlane(a.layer) == AmazingMazeData.LAYER_WIDE_BASE)
+                        ? AmazingMazeData.LAYER_NARROW_BASE
+                        : AmazingMazeData.LAYER_WIDE_BASE;
+                    outLayer = MazeData.MemberOf(dir, a.r, a.c, a.layer) ? a.layer : otherBase;
+                    inLayer = stepInfo.Value.entryLayer;
+                }
+            }
+
             int ax = mazeOffsetX + (a.c - 1) * TILE_STRIDE + 7;
             int ay = mazeOffsetY + (a.r - 1) * TILE_STRIDE + 7;
             int bx = mazeOffsetX + (b.c - 1) * TILE_STRIDE + 7;
             int by = mazeOffsetY + (b.r - 1) * TILE_STRIDE + 7;
-
-            bool aOcc = (MazeData.GetSquare(a.r, a.c, a.layer) & 0x30) != 0;
-            bool bOcc = (MazeData.GetSquare(b.r, b.c, b.layer) & 0x30) != 0;
+            bool isHorizontal = (by == ay);
+            bool isCornerStart = (i > 0) && ((activeSolutionNodes[i - 1].r == a.r) != (a.r == b.r));
 
             int steps = Mathf.Max(Mathf.Abs(bx - ax), Mathf.Abs(by - ay));
             for (int s = 0; s <= steps; s++)
             {
-                if ((s & 2) != 0) continue;
+                bool firstHalf = s < steps / 2;
+                int segLayer = firstHalf ? outLayer : inLayer;
+                bool isWide = (segLayer == AmazingMazeData.LAYER_WIDE_BASE || segLayer == AmazingMazeData.LAYER_WIDE_BRIDGE);
+
+                if (isWide)
+                {
+                    if ((s & 2) != 0) continue;
+                }
+                else
+                {
+                    if ((s & 1) != 0) continue;
+                }
 
                 int px = (steps == 0) ? ax : (ax + (bx - ax) * s / steps);
                 int py = (steps == 0) ? ay : (ay + (by - ay) * s / steps);
-                bool occ = (s < steps / 2) ? aOcc : bOcc;
-                byte col = (byte)(occ ? 0 : 1);
+                int dw = (isWide || (s == 0 && isCornerStart) || !isHorizontal) ? 2 : 1;
+                int dh = (isWide || (s == 0 && isCornerStart) || isHorizontal) ? 2 : 1;
 
-                FillRectFB(px, py, 2, 2, col);
+                var key = firstHalf ? (a.r, a.c, outLayer) : (b.r, b.c, inLayer);
+                if (!solutionDotsByCellLayer.TryGetValue(key, out var list))
+                {
+                    list = new List<(int x, int y, int w, int h)>();
+                    solutionDotsByCellLayer[key] = list;
+                }
+                list.Add((px, py, dw, dh));
+            }
+        }
+    }
+
+    void DrawSolutionDotsForCellLayer(int r, int c, int layer)
+    {
+        if (!isShowingSolution || solutionDotsByCellLayer.Count == 0) return;
+        if (solutionDotsByCellLayer.TryGetValue((r, c, layer), out var list))
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                var d = list[i];
+                FillRectFB(d.x, d.y, d.w, d.h, 1);
             }
         }
     }
 
     void DrawVictoryPenguinOverlay2D()
     {
-        if (!mazeSolvedState) return;
+        if (!mazeSolvedState || !showVictoryPenguin) return;
 
         int spriteH = PENGUIN_SPRITE_87X112.Length;
         int spriteW = PENGUIN_SPRITE_87X112[0].Length;
@@ -5795,8 +6550,116 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         }
     }
 
+    void DrawStatsModalOverlay2D()
+    {
+        if (!showingStatsPage) return;
+
+        GetStatsModalRect(out int mx, out int my, out int mw, out int mh);
+
+        // Drop shadow + white interior + 2px black border
+        FillRectFB(mx + 4, my + 4, mw, mh, 1);
+        FillRectFB(mx, my, mw, mh, 0);
+        FillRectFB(mx, my, mw, 2, 1);
+        FillRectFB(mx, my + mh - 2, mw, 2, 1);
+        FillRectFB(mx, my, 2, mh, 1);
+        FillRectFB(mx + mw - 2, my, 2, mh, 1);
+
+        // Classic 1984 Mac pinstripe title bar
+        int titleH = 24;
+        for (int y = my + 3; y < my + titleH - 2; y += 2)
+            FillRectFB(mx + 4, y, mw - 8, 1, 1);
+        FillRectFB(mx, my + titleH, mw, 2, 1);
+
+        string title = "Statistics";
+        int titleW = MeasureChicagoText(title);
+        int titleX = mx + (mw - titleW) / 2;
+        FillRectFB(titleX - 8, my + 3, titleW + 16, titleH - 4, 0);
+        DrawChicagoTextFB(titleX, my + (titleH - 14) / 2, title, 1);
+
+        // Table columns
+        int colLevelX = mx + 16;
+        int colSolvesRight = mx + 178;
+        int colBestRight = mx + 262;
+        int colAvgRight = mx + mw - 16;
+
+        int headerY = my + titleH + 10;
+        DrawChicagoTextFB(colLevelX, headerY, "Level", 1);
+        DrawChicagoTextFB(colSolvesRight - MeasureChicagoText("Solves"), headerY, "Solves", 1);
+        DrawChicagoTextFB(colBestRight - MeasureChicagoText("Best"), headerY, "Best", 1);
+        DrawChicagoTextFB(colAvgRight - MeasureChicagoText("Avg"), headerY, "Avg", 1);
+        FillRectFB(mx + 12, headerY + 17, mw - 24, 2, 1);
+
+        string[] lvlNames = { "Lv.1 Easy", "Lv.2", "Lv.3", "Lv.4 Hard" };
+        int activeLvl = Mathf.Clamp(pendingSkillLevel, 0, 3);
+        int totalSolves = 0;
+        float totalTime = 0f;
+        int totalTimed = 0;
+        float overallBest = 0f;
+
+        for (int i = 0; i < 4; i++)
+        {
+            int ry = headerY + 24 + i * 24;
+            int solves = levelSolveCounts[i];
+            float best = levelBestTimes[i];
+            float avg = GetLevelAverageTime(i);
+
+            totalSolves += solves;
+            if (levelTimedSolves[i] > 0 && levelTotalTimes[i] > 0f)
+            {
+                totalTimed += levelTimedSolves[i];
+                totalTime += levelTotalTimes[i];
+            }
+            else if (solves == 1 && best > 0f)
+            {
+                totalTimed += 1;
+                totalTime += best;
+            }
+            if (best > 0f && (overallBest <= 0f || best < overallBest))
+                overallBest = best;
+
+            string lbl = (i == activeLvl) ? (">" + lvlNames[i]) : (" " + lvlNames[i]);
+            DrawChicagoTextFB(colLevelX - 4, ry, lbl, 1);
+
+            string sStr = solves.ToString();
+            string bStr = FormatTimeMMSS(best);
+            string aStr = FormatTimeMMSS(avg);
+            DrawChicagoTextFB(colSolvesRight - MeasureChicagoText(sStr), ry, sStr, 1);
+            DrawChicagoTextFB(colBestRight - MeasureChicagoText(bStr), ry, bStr, 1);
+            DrawChicagoTextFB(colAvgRight - MeasureChicagoText(aStr), ry, aStr, 1);
+
+            if (i < 3) FillRectFB(mx + 14, ry + 18, mw - 28, 1, 1);
+        }
+
+        int totalY = headerY + 24 + 4 * 24 + 4;
+        FillRectFB(mx + 12, totalY - 6, mw - 24, 2, 1);
+        float overallAvg = (totalTimed > 0) ? (totalTime / totalTimed) : 0f;
+        DrawChicagoTextFB(colLevelX, totalY, "Total", 1);
+        string tsStr = totalSolves.ToString();
+        string tbStr = FormatTimeMMSS(overallBest);
+        string taStr = FormatTimeMMSS(overallAvg);
+        DrawChicagoTextFB(colSolvesRight - MeasureChicagoText(tsStr), totalY, tsStr, 1);
+        DrawChicagoTextFB(colBestRight - MeasureChicagoText(tbStr), totalY, tbStr, 1);
+        DrawChicagoTextFB(colAvgRight - MeasureChicagoText(taStr), totalY, taStr, 1);
+
+        // Footer Buttons
+        GetWristButtonRect(8, out int b8x, out int b8y, out int b8w, out int b8h);
+        GetWristButtonRect(9, out int b9x, out int b9y, out int b9w, out int b9h);
+        if (confirmingStatsReset)
+        {
+            DrawChicagoTextFB(mx + 14, b8y + (b8h - 14) / 2, "Clear all stats?", 1);
+            DrawMacRoundRectButtonFB(b9x, b9y, b9w, b9h, "Cancel", hoveredWristButtonIndex == 9);
+            DrawMacRoundRectButtonFB(b8x, b8y, b8w, b8h, "Reset", true);
+        }
+        else
+        {
+            DrawMacRoundRectButtonFB(b8x, b8y, b8w, b8h, "Reset Stats", hoveredWristButtonIndex == 8);
+            DrawMacRoundRectButtonFB(b9x, b9y, b9w, b9h, "Close", hoveredWristButtonIndex == 9);
+        }
+    }
+
     void RenderEntireMaze2D()
     {
+        BuildSolutionDotsMap();
         FillGrayRectFB(0, 0, fbWidth, fbHeight);
 
         for (int r = 1; r <= MazeData.MaxRow; r++)
@@ -5808,10 +6671,10 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         FillRectFB(mazeOffsetX - 1, mazeOffsetY - 1, 1, MazeData.MaxRow * TILE_STRIDE + 2, 1);
         FillRectFB(mazeOffsetX + MazeData.MaxCol * TILE_STRIDE, mazeOffsetY - 1, 1, MazeData.MaxRow * TILE_STRIDE + 2, 1);
 
-        DrawSolutionPathOverlay2D();
         DrawVictoryPenguinOverlay2D();
         DrawTopStatsBar2D();
         DrawBottomButtonsBar2D();
+        DrawStatsModalOverlay2D();
 
         FlushFramebufferWithPlayerWedge();
     }
@@ -5848,7 +6711,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             }
         }
 
-        if (activePlayerHeadOrBody != null)
+        if (activePlayerHeadOrBody != null && !isGeneratingMaze)
         {
             Vector3 wp = activePlayerHeadOrBody.position;
             float exactMapX = mazeOffsetX + 7.5f + (wp.x / cellSize) * TILE_STRIDE;
@@ -6031,6 +6894,9 @@ public class SimpleDesktopMazeWalker : MonoBehaviour
             pitch = Mathf.Clamp(pitch - my, -80f, 80f);
             if (camTransform != null) camTransform.localEulerAngles = new Vector3(pitch, 0f, 0f);
         }
+
+        // Mouse-look stays live while a new maze is being built; walking is paused
+        if (builder.IsGeneratingMaze) return;
 
         float speed = builder.isRunMode ? builder.runSpeed : builder.walkSpeed;
         float h = Input.GetAxisRaw("Horizontal");
