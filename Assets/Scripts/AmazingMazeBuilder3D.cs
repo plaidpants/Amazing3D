@@ -487,6 +487,42 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             if (col != null)
                 Physics.IgnoreCollision(col, playerCC, true);
         }
+
+        // The player's own body must never block itself: the wrist map tablet has a solid BoxCollider (for ray clicks)
+        // parented to the left hand, and a CharacterController DOES collide with colliders in its own hierarchy.
+        // Whenever the hand sits in front of / inside the capsule, every move is blocked until a teleport.
+        Transform playerRoot = (xrRigRoot != null) ? xrRigRoot : playerCC.transform;
+        foreach (Collider col in playerRoot.GetComponentsInChildren<Collider>(true))
+        {
+            if (col != null && col != playerCC)
+                Physics.IgnoreCollision(col, playerCC, true);
+        }
+
+        CancelInvoke(nameof(LogPlayerSpawnOverlaps));
+        Invoke(nameof(LogPlayerSpawnOverlaps), 0.5f);
+    }
+
+    /// <summary>Diagnostic: logs any solid collider the player capsule is stuck inside shortly after spawning.</summary>
+    void LogPlayerSpawnOverlaps()
+    {
+        CharacterController playerCC = xrCharacterController;
+        if (playerCC == null && activePlayerHeadOrBody != null)
+            playerCC = activePlayerHeadOrBody.GetComponent<CharacterController>();
+        if (playerCC == null || !playerCC.enabled) return;
+
+        Transform t = playerCC.transform;
+        float scale = Mathf.Max(t.lossyScale.x, t.lossyScale.z);
+        float radius = playerCC.radius * scale;
+        float halfLine = Mathf.Max(0f, playerCC.height * t.lossyScale.y * 0.5f - radius);
+        Vector3 center = t.TransformPoint(playerCC.center);
+        Collider[] hits = Physics.OverlapCapsule(center - Vector3.up * halfLine, center + Vector3.up * halfLine, radius, ~0, QueryTriggerInteraction.Ignore);
+        foreach (Collider h in hits)
+        {
+            if (h == null || h == playerCC || Physics.GetIgnoreCollision(h, playerCC)) continue;
+            string path = h.name;
+            for (Transform p = h.transform.parent; p != null; p = p.parent) path = p.name + "/" + path;
+            Debug.LogWarning($"[AmazingMaze] Player capsule overlaps '{path}' at spawn (player at {center}).");
+        }
     }
 
     private float nextAndroidAudioFocusRetryTime = 0f;
