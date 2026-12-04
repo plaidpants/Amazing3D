@@ -60,42 +60,50 @@ public class AmazingMazeData
     }
 
     // 24 levels: Level 1 is a tiny flat maze, Level 24 matches the original 4-level game's Hard setting.
+    // Each new feature arrives on a small maze and grows only a little within its stage; the big mazes
+    // (19x31 and up) are saved for the final levels. Sizes up to 11x14 are drawn zoomed on the wrist map.
     public static readonly SkillConfig[] SKILL_CONFIGS = new SkillConfig[]
     {
+        // Flat ground
         //  rows cols walks burst turn  minMult loops
         L( 5,  9, 10f, 999, 0.05f, 0.60f, 1, label: "First steps",
            intro: "Find your way from the dot to the square."),
         L( 7,  7, 10f, 999, 0.05f, 0.60f, 2, label: "Square"),
+
+        // Covered tunnels (ordinary)
         L( 7, 11, 12f, 999, 0.05f, 0.60f, 2, normal: 2, crossN: 1, label: "Covered tunnels",
            intro: "New: covered tunnels. Some are crossroads."),
         L( 9,  9, 14f, 999, 0.05f, 0.60f, 2, normal: 3, crossN: 1, label: "More covered"),
+        L( 9, 13, 16f, 999, 0.08f, 0.65f, 2, normal: 3, crossN: 1, label: "Bigger"),
 
-        L( 9, 13, 25f, 22, 0.10f, 0.75f, 2, bridge: 0.25f, span: 1, crossT: 1, normal: 2, label: "Strange tunnels",
+        // Non-Euclidean crossings
+        L( 7, 11, 25f, 22, 0.10f, 0.75f, 2, bridge: 0.25f, span: 1, crossT: 1, normal: 2, label: "Strange tunnels",
            intro: "New: some tunnels cross a path without meeting it."),
-        L(11, 11, 25f, 22, 0.10f, 0.75f, 2, bridge: 0.40f, span: 1, crossT: 1, normal: 2, label: "Square"),
-        L(11, 17, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.50f, span: 2, crossT: 1, normal: 2, label: "Longer tunnels"),
-        L(15, 15, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.60f, span: 3, crossT: 1, normal: 3, label: "Square"),
-        L(19, 31, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.65f, span: 3, crossT: 1, normal: 3, label: "Full size"),
+        L( 9,  9, 25f, 22, 0.10f, 0.75f, 2, bridge: 0.40f, span: 1, crossT: 1, normal: 2, label: "Square"),
+        L( 9, 13, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.50f, span: 2, crossT: 1, normal: 2, label: "Longer tunnels"),
+        L(11, 11, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.60f, span: 3, crossT: 1, normal: 2, label: "Square"),
+        L(11, 14, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.65f, span: 3, crossT: 1, normal: 3, label: "More tunnels"),
 
-        L(11, 11, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.30f, span: 3, ramp: 0.015f, pressure: 0.05f, fallback: 0.15f, crossR: 1, normal: 2, label: "Upper walkways",
+        // Upper walkways and straight ramps
+        L( 9,  9, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.30f, span: 3, ramp: 0.015f, pressure: 0.05f, fallback: 0.15f, crossR: 1, normal: 2, label: "Upper walkways",
            intro: "New: upper walkways. Ramps climb straight up to them."),
-        L(13, 21, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.45f, span: 3, ramp: 0.025f, pressure: 0.10f, fallback: 0.25f, crossR: 1, normal: 2, label: "More ramps"),
-        L(15, 15, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.55f, span: 3, ramp: 0.04f, pressure: 0.15f, fallback: 0.40f, crossR: 1, normal: 3, label: "Square"),
-        L(17, 27, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.60f, span: 3, ramp: 0.06f, pressure: 0.22f, fallback: 0.55f, crossR: 1, normal: 3, label: "Bigger"),
+        L( 9, 13, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.45f, span: 3, ramp: 0.025f, pressure: 0.10f, fallback: 0.25f, crossR: 1, normal: 2, label: "More ramps"),
+        L(11, 11, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.55f, span: 3, ramp: 0.04f, pressure: 0.15f, fallback: 0.40f, crossR: 1, normal: 2, label: "Square"),
+        L(11, 14, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.60f, span: 3, ramp: 0.06f, pressure: 0.22f, fallback: 0.55f, crossR: 1, normal: 3, label: "Busier"),
 
-        L(13, 13, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.55f, span: 3, upper: 0.50f, ramp: 0.08f, pressure: 0.30f, fallback: 0.70f, crossU: 1, normal: 2, label: "Upper tunnels",
+        // Tunnels on the upper walkways
+        L( 9, 13, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.55f, span: 3, upper: 0.50f, ramp: 0.08f, pressure: 0.30f, fallback: 0.70f, crossU: 1, normal: 2, label: "Upper tunnels",
            intro: "New: tunnels on the upper walkways too."),
-        L(15, 25, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.60f, span: 3, upper: 0.60f, ramp: 0.10f, pressure: 0.35f, fallback: 0.85f, crossU: 1, normal: 3, label: "More upper tunnels"),
-        L(17, 17, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.65f, span: 3, upper: 0.65f, ramp: 0.12f, pressure: 0.40f, crossU: 1, normal: 3, label: "Square"),
-        L(20, 32, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.70f, span: 3, upper: 0.70f, ramp: 0.16f, pressure: 0.45f, crossU: 1, normal: 3, label: "Full size"),
+        L(11, 11, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.60f, span: 3, upper: 0.60f, ramp: 0.10f, pressure: 0.35f, fallback: 0.85f, crossU: 1, normal: 2, label: "Square"),
+        L(11, 14, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.65f, span: 3, upper: 0.65f, ramp: 0.12f, pressure: 0.40f, crossU: 1, normal: 3, label: "Busier"),
 
-        L(15, 25, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.70f, span: 3, upper: 0.70f, ramp: 0.16f, pressure: 0.45f, crossT: 1, crossR: 1, normal: 3, label: "Mixed"),
-        L(19, 19, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.72f, span: 3, upper: 0.72f, ramp: 0.16f, pressure: 0.45f, crossT: 1, crossR: 1, normal: 3, label: "Square"),
-        L(19, 31, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.78f, span: 3, upper: 0.78f, ramp: 0.18f, pressure: 0.45f, crossT: 1, crossR: 1, normal: 4, label: "Everything"),
-
-        L(20, 32, 81f, 14, 0.22f, 0.98f, 0, bridge: 0.82f, span: 3, upper: 0.82f, ramp: 0.20f, pressure: 0.45f, crossT: 2, crossR: 2, normal: 4, label: "Denser"),
-        L(24, 24, 81f, 14, 0.22f, 1.02f, 0, bridge: 0.86f, span: 3, upper: 0.86f, ramp: 0.21f, pressure: 0.45f, crossT: 2, crossR: 2, normal: 4, label: "Big square"),
-        L(20, 32, 81f, 14, 0.22f, 1.02f, 0, bridge: 0.90f, span: 3, upper: 0.90f, ramp: 0.22f, pressure: 0.45f, crossT: 2, crossR: 2, normal: 4, label: "Denser"),
+        // Everything, growing to full size
+        L(13, 13, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.70f, span: 3, upper: 0.70f, ramp: 0.16f, pressure: 0.45f, crossT: 1, crossR: 1, normal: 3, label: "Mixed"),
+        L(13, 21, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.72f, span: 3, upper: 0.72f, ramp: 0.16f, pressure: 0.45f, crossT: 1, crossR: 1, normal: 3, label: "Wider"),
+        L(15, 25, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.78f, span: 3, upper: 0.78f, ramp: 0.18f, pressure: 0.45f, crossT: 1, crossR: 1, normal: 3, label: "Bigger"),
+        L(17, 17, 81f, 14, 0.22f, 0.98f, 0, bridge: 0.82f, span: 3, upper: 0.82f, ramp: 0.20f, pressure: 0.45f, crossT: 2, crossR: 2, normal: 3, label: "Denser"),
+        L(19, 31, 81f, 14, 0.22f, 1.02f, 0, bridge: 0.86f, span: 3, upper: 0.86f, ramp: 0.21f, pressure: 0.45f, crossT: 2, crossR: 2, normal: 4, label: "Full size"),
+        L(24, 24, 81f, 14, 0.22f, 1.02f, 0, bridge: 0.90f, span: 3, upper: 0.90f, ramp: 0.22f, pressure: 0.45f, crossT: 2, crossR: 2, normal: 4, label: "Big square"),
         L(20, 32, 81.25f, 14, 0.18f, 1.05f, 0, bridge: 0.92f, span: 3, upper: 0.92f, ramp: 0.24f, pressure: 0.45f, crossT: 2, crossR: 2, normal: 4, label: "Hard"),
     };
 
@@ -721,7 +729,17 @@ public class AmazingMazeData
                     var (nr, nc) = StepCoord(t.r, t.c, t.d);
                     MarkSquare(t.r, t.c, LAYER_WIDE_BASE, t.d);
                     MarkSquare(nr, nc, LAYER_WIDE_BASE, DirOpp(t.d));
-                    MarkSquare(t.r, t.c, LAYER_WIDE_BASE, COVERED_TUNNEL_BIT);
+                    // Keep it only if the route still teaches this level's features and stays long enough.
+                    if (MeetsCrossingRequirement(StartPos, EndPos) &&
+                        FindShortestPath(StartPos, EndPos).Count - 1 >= minSolutionMoves)
+                    {
+                        MarkSquare(t.r, t.c, LAYER_WIDE_BASE, COVERED_TUNNEL_BIT);
+                    }
+                    else
+                    {
+                        PutSquare(t.r, t.c, LAYER_WIDE_BASE, GetSquare(t.r, t.c, LAYER_WIDE_BASE) & ~(1 << t.d));
+                        PutSquare(nr, nc, LAYER_WIDE_BASE, GetSquare(nr, nc, LAYER_WIDE_BASE) & ~(1 << DirOpp(t.d)));
+                    }
                 }
             }
 

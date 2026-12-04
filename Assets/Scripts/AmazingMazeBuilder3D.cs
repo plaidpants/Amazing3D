@@ -2587,6 +2587,12 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         return (MazeData.GetSquare(r, c, AmazingMazeData.LAYER_WIDE_BRIDGE) & 0x0F) != 0 || MazeData.IsCoveredTunnel(r, c);
     }
 
+    bool IsNonEuclideanCrossingCell(int r, int c)
+    {
+        if (r < 1 || r > MazeData.MaxRow || c < 1 || c > MazeData.MaxCol) return false;
+        return (MazeData.GetSquare(r, c, AmazingMazeData.LAYER_WIDE_BRIDGE) & 0x0F) != 0;
+    }
+
     bool IsNarrowBridgeCell(int r, int c)
     {
         if (r < 1 || r > MazeData.MaxRow || c < 1 || c > MazeData.MaxCol) return false;
@@ -3722,10 +3728,16 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                         CreateBlackEdgeBarWithMaterial(wallsRoot.transform, edgePos, new Vector3(ew, segH + ew, ew), blackEdgeMaterial);
                     }
 
-                    DrawPillarQuadrantVerticalEdge(1, 1, brNE, hasN, hasE); // NE quadrant
-                    DrawPillarQuadrantVerticalEdge(-1, 1, brNW, hasN, hasW); // NW quadrant
-                    DrawPillarQuadrantVerticalEdge(1, -1, brSE, hasS, hasE); // SE quadrant
-                    DrawPillarQuadrantVerticalEdge(-1, -1, brSW, hasS, hasW); // SW quadrant
+                    // Only a non-Euclidean crossing has a stencil tunnel wall across the pillar's inner corner.
+                    // Inside an ordinary covered tunnel the corner is exposed and keeps its outline.
+                    bool xNE = IsNonEuclideanCrossingCell(vr, vc + 1);
+                    bool xNW = IsNonEuclideanCrossingCell(vr, vc);
+                    bool xSE = IsNonEuclideanCrossingCell(vr + 1, vc + 1);
+                    bool xSW = IsNonEuclideanCrossingCell(vr + 1, vc);
+                    DrawPillarQuadrantVerticalEdge(1, 1, xNE, hasN, hasE); // NE quadrant
+                    DrawPillarQuadrantVerticalEdge(-1, 1, xNW, hasN, hasW); // NW quadrant
+                    DrawPillarQuadrantVerticalEdge(1, -1, xSE, hasS, hasE); // SE quadrant
+                    DrawPillarQuadrantVerticalEdge(-1, -1, xSW, hasS, hasW); // SW quadrant
                 }
             }
 
@@ -5891,6 +5903,22 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         mac2DMapTex.wrapMode = TextureWrapMode.Clamp;
         if (wristMapMaterial != null) wristMapMaterial.mainTexture = mac2DMapTex;
         if (buildProgressPanelMaterial != null) buildProgressPanelMaterial.mainTexture = mac2DMapTex;
+
+        // Each maze size gives the map its own aspect ratio: reshape the wrist tablet and the floating build
+        // window right away, so the map is never shown stretched while the next maze is being built.
+        ResizeWristMapTabletToFramebuffer();
+        LayoutBuildProgressPanel();
+    }
+
+    void ResizeWristMapTabletToFramebuffer()
+    {
+        if (wristMapObject == null || fbWidth <= 0) return;
+        float w = Mathf.Max(wristMapWidthMeters, 0.28f);
+        float h = w * fbHeight / fbWidth;
+        Transform bezel = wristMapObject.transform.Find("MacWindowBezel");
+        Transform screen = wristMapObject.transform.Find("MacMapScreen");
+        if (bezel != null) bezel.localScale = new Vector3(w + 0.01f, h + 0.01f, 0.005f);
+        if (screen != null) screen.localScale = new Vector3(w, h, 1f);
     }
 
     void SetPixelFB(int x, int y, byte val)
