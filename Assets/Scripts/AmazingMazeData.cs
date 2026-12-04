@@ -35,6 +35,7 @@ public class AmazingMazeData
         public int loops;                // extra openings that make more than one route
         public int normalTunnels;        // ordinary (Euclidean) covered 2-, 3- or 4-way tunnel cells on the ground
         public int crossNormalTunnels;   // ...of which at least this many sit on the solution route
+        public float upperShare;         // most of the grid that may carry upper walkways (1 = no limit)
         public string label;             // short name shown on the wrist map
         public string intro;             // one-line note shown the first time this level is played (null = none)
     }
@@ -42,7 +43,7 @@ public class AmazingMazeData
     static SkillConfig L(int rows, int cols, float walksPer100, int burst, float turn, float minMult, int loops,
                          float bridge = 0f, int span = 0, float upper = 0f, float ramp = 0f, float pressure = 0f, float fallback = 1f,
                          int crossT = 0, int crossR = 0, int crossU = 0, int normal = 0, int crossN = 0,
-                         string label = "", string intro = null)
+                         float share = 1f, string label = "", string intro = null)
     {
         return new SkillConfig
         {
@@ -54,7 +55,7 @@ public class AmazingMazeData
             bridgeChance = bridge, narrowBridgeChance = upper, maxBridgeSpan = span,
             rampChance = ramp, rampPressure = pressure, rampFallback = fallback,
             crossTunnels = crossT, crossRamps = crossR, crossUpperTunnels = crossU,
-            normalTunnels = normal, crossNormalTunnels = crossN,
+            normalTunnels = normal, crossNormalTunnels = crossN, upperShare = share,
             label = label, intro = intro
         };
     }
@@ -85,20 +86,20 @@ public class AmazingMazeData
         L(11, 14, 35f, 22, 0.10f, 0.75f, 1, bridge: 0.65f, span: 3, crossT: 1, normal: 3, label: "More tunnels"),
 
         // Upper walkways and straight ramps
-        L( 9,  9, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.30f, span: 3, ramp: 0.015f, pressure: 0.05f, fallback: 0.15f, crossR: 1, normal: 2, label: "Upper walkways",
+        L( 9,  9, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.30f, span: 3, ramp: 0.015f, pressure: 0.05f, fallback: 0.15f, crossR: 1, normal: 2, share: 0.15f, label: "Upper walkways",
            intro: "New: upper walkways. Ramps climb straight up to them."),
-        L( 9, 13, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.45f, span: 3, ramp: 0.025f, pressure: 0.10f, fallback: 0.25f, crossR: 1, normal: 2, label: "More ramps"),
-        L(11, 11, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.55f, span: 3, ramp: 0.04f, pressure: 0.15f, fallback: 0.40f, crossR: 1, normal: 2, label: "Square"),
-        L(11, 14, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.60f, span: 3, ramp: 0.06f, pressure: 0.22f, fallback: 0.55f, crossR: 1, normal: 3, label: "Busier"),
+        L( 9, 13, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.45f, span: 3, ramp: 0.025f, pressure: 0.10f, fallback: 0.25f, crossR: 1, normal: 2, share: 0.25f, label: "More ramps"),
+        L(11, 11, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.55f, span: 3, ramp: 0.04f, pressure: 0.15f, fallback: 0.40f, crossR: 1, normal: 2, share: 0.35f, label: "Square"),
+        L(11, 14, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.60f, span: 3, ramp: 0.06f, pressure: 0.22f, fallback: 0.55f, crossR: 1, normal: 3, share: 0.45f, label: "Busier"),
 
         // Tunnels on the upper walkways
-        L( 9, 13, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.55f, span: 3, upper: 0.50f, ramp: 0.08f, pressure: 0.30f, fallback: 0.70f, crossU: 1, normal: 2, label: "Upper tunnels",
+        L( 9, 13, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.55f, span: 3, upper: 0.50f, ramp: 0.08f, pressure: 0.30f, fallback: 0.70f, crossU: 1, normal: 2, share: 0.40f, label: "Upper tunnels",
            intro: "New: tunnels on the upper walkways too."),
-        L(11, 11, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.60f, span: 3, upper: 0.60f, ramp: 0.10f, pressure: 0.35f, fallback: 0.85f, crossU: 1, normal: 2, label: "Square"),
-        L(11, 14, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.65f, span: 3, upper: 0.65f, ramp: 0.12f, pressure: 0.40f, crossU: 1, normal: 3, label: "Busier"),
+        L(11, 11, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.60f, span: 3, upper: 0.60f, ramp: 0.10f, pressure: 0.35f, fallback: 0.85f, crossU: 1, normal: 2, share: 0.55f, label: "Square"),
+        L(11, 14, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.65f, span: 3, upper: 0.65f, ramp: 0.12f, pressure: 0.40f, crossU: 1, normal: 3, share: 0.70f, label: "Busier"),
 
         // Everything, growing to full size
-        L(13, 13, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.70f, span: 3, upper: 0.70f, ramp: 0.16f, pressure: 0.45f, crossT: 1, crossR: 1, normal: 3, label: "Mixed"),
+        L(13, 13, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.70f, span: 3, upper: 0.70f, ramp: 0.16f, pressure: 0.45f, crossT: 1, crossR: 1, normal: 3, share: 0.85f, label: "Mixed"),
         L(13, 21, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.72f, span: 3, upper: 0.72f, ramp: 0.16f, pressure: 0.45f, crossT: 1, crossR: 1, normal: 3, label: "Wider"),
         L(15, 25, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.78f, span: 3, upper: 0.78f, ramp: 0.18f, pressure: 0.45f, crossT: 1, crossR: 1, normal: 3, label: "Bigger"),
         L(17, 17, 81f, 14, 0.22f, 0.98f, 0, bridge: 0.82f, span: 3, upper: 0.82f, ramp: 0.20f, pressure: 0.45f, crossT: 2, crossR: 2, normal: 3, label: "Denser"),
@@ -110,7 +111,8 @@ public class AmazingMazeData
     public static int LevelCount => SKILL_CONFIGS.Length;
 
     // Chance per maze of preferring a back-to-back or in-sight Start/End pair when one is long enough.
-    public const double SURPRISE_PAIR_CHANCE = 0.30;
+    public const double SURPRISE_PAIR_CHANCE = 0.45;
+    public const float SURPRISE_MIN_SHARE = 0.70f;   // a surprise pair's route is at least this share of the maze's longest
 
     public struct NodePos : IEquatable<NodePos>
     {
@@ -287,11 +289,26 @@ public class AmazingMazeData
             return null;
         }
 
+        // Early upper-walkway levels keep the upper plane to a small part of the maze.
+        int upperCellLimit = Mathf.Max(4, Mathf.RoundToInt(cfg.upperShare * cfg.rows * cfg.cols));
+        bool UpperPlaneFull()
+        {
+            if (cfg.upperShare >= 1f) return false;
+            int n = 0;
+            for (int ur = 1; ur <= MaxRow; ur++)
+                for (int uc = 1; uc <= MaxCol; uc++)
+                    if ((GetSquare(ur, uc, LAYER_NARROW_BASE) & 0x0F) != 0 || (GetSquare(ur, uc, LAYER_NARROW_BRIDGE) & 0x0F) != 0) n++;
+            return n >= upperCellLimit;
+        }
+
         List<GenMove> GetAvailableMoves(int r, int c, int l, int lastDir, int stepsOnCurrentPlane)
         {
             int otherPlaneBase = (l == LAYER_WIDE_BASE) ? LAYER_NARROW_BASE : LAYER_WIDE_BASE;
             var moves = new List<GenMove>();
             bool curIsRamp = IsRamp(r, c);
+            // Once the upper plane has its share, stop climbing and stop extending walkways (except to land off a ramp).
+            bool upperFull = UpperPlaneFull();
+            bool blockUpperGrowth = upperFull && l == LAYER_NARROW_BASE && !curIsRamp;
             int rampEntryMask = curIsRamp ? (GetSquare(r, c, otherPlaneBase) & 0x0F) : 0;
 
             int[] dirs = { 0, 1, 2, 3 };
@@ -308,7 +325,7 @@ public class AmazingMazeData
                 var (nr, nc) = StepCoord(r, c, dir);
                 if (nr < 1 || nr > MaxRow || nc < 1 || nc > MaxCol) continue;
 
-                if (IsPlaneBaseFree(nr, nc, l))
+                if (IsPlaneBaseFree(nr, nc, l) && !blockUpperGrowth)
                 {
                     float turnBonus = (dir != lastDir) ? cfg.turnBonus : 0f;
                     float weaveBonus = (l == LAYER_NARROW_BASE && GetSquare(nr, nc, LAYER_WIDE_BASE) != 0) ? 0.25f : 0f;
@@ -319,7 +336,7 @@ public class AmazingMazeData
                     });
                 }
 
-                var br = FindSamePlaneBridgeMove(r, c, l, dir);
+                var br = blockUpperGrowth ? null : FindSamePlaneBridgeMove(r, c, l, dir);
                 if (br != null)
                 {
                     float chance = (l == LAYER_WIDE_BASE) ? cfg.bridgeChance : cfg.narrowBridgeChance;
@@ -328,7 +345,7 @@ public class AmazingMazeData
                     moves.Add(br);
                 }
 
-                if (cfg.allowNarrowPlane && !curIsRamp &&
+                if (cfg.allowNarrowPlane && !curIsRamp && !(upperFull && l == LAYER_WIDE_BASE) &&
                     nr > 1 && nr < MaxRow && nc > 1 && nc < MaxCol &&
                     IsCellCompletelyEmpty(nr, nc))
                 {
@@ -642,6 +659,12 @@ public class AmazingMazeData
                 longPairs.Sort((p, q) => q.score.CompareTo(p.score));
                 int topCount = Mathf.Max(1, Mathf.CeilToInt(longPairs.Count * 0.35f));
 
+                // Start and End close together are only fun when the way between them is long: never use one
+                // whose route is short compared with the longest route in this maze.
+                int longSurpriseMoves = Mathf.Max(minSolutionMoves, Mathf.CeilToInt(bestMoves * SURPRISE_MIN_SHARE));
+                longPairs.RemoveAll(p => p.moves < longSurpriseMoves && IsSurprisePair(p.a, p.b));
+                if (longPairs.Count == 0) longPairs.Add(bestPair);
+
                 // Prefer a top pair whose route uses this level's features; then any long pair; else rebuild.
                 var order = new List<int>();
                 for (int i = 0; i < topCount; i++) order.Add(i);
@@ -654,7 +677,7 @@ public class AmazingMazeData
                 {
                     var special = new List<int>();
                     for (int i = 0; i < longPairs.Count; i++)
-                        if (IsSurprisePair(longPairs[i].a, longPairs[i].b)) special.Add(i);
+                        if (longPairs[i].moves >= longSurpriseMoves && IsSurprisePair(longPairs[i].a, longPairs[i].b)) special.Add(i);
                     for (int i = special.Count - 1; i > 0; i--) { int j = rng.Next(i + 1); (special[i], special[j]) = (special[j], special[i]); }
                     var specialSet = new HashSet<int>(special);
                     order.RemoveAll(i => specialSet.Contains(i));
