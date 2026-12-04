@@ -343,18 +343,56 @@ public class AmazingMazeData
         }
 
         // Select Start (●) and End (■) dead-ends
-        var wideDeadEnds = new List<NodePos>();
-        for (int r = 1; r <= MaxRow; r++)
+        List<NodePos> CollectCleanWideDeadEnds()
         {
-            for (int c = 1; c <= MaxCol; c++)
+            var list = new List<NodePos>();
+            for (int r = 1; r <= MaxRow; r++)
             {
-                if (IsRamp(r, c)) continue;
-                if ((GetSquare(r, c, LAYER_WIDE_BRIDGE) & 0x0F) != 0) continue;
-                if ((GetSquare(r, c, LAYER_NARROW_BASE) & 0x0F) != 0) continue;
-                if ((GetSquare(r, c, LAYER_NARROW_BRIDGE) & 0x0F) != 0) continue;
-                int mask = GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F;
-                if (mask == 1 || mask == 2 || mask == 4 || mask == 8)
-                    wideDeadEnds.Add(new NodePos(r, c, LAYER_WIDE_BASE));
+                for (int c = 1; c <= MaxCol; c++)
+                {
+                    if (IsRamp(r, c)) continue;
+                    if ((GetSquare(r, c, LAYER_WIDE_BRIDGE) & 0x0F) != 0) continue;
+                    if ((GetSquare(r, c, LAYER_NARROW_BASE) & 0x0F) != 0) continue;
+                    if ((GetSquare(r, c, LAYER_NARROW_BRIDGE) & 0x0F) != 0) continue;
+                    int mask = GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F;
+                    if (mask == 1 || mask == 2 || mask == 4 || mask == 8)
+                        list.Add(new NodePos(r, c, LAYER_WIDE_BASE));
+                }
+            }
+            return list;
+        }
+
+        var wideDeadEnds = CollectCleanWideDeadEnds();
+
+        // Ported from the 2D Android build: if dense bridges/ramps left fewer than 2
+        // unobstructed dead ends, carve clean 1-cell dead-end spurs into empty cells
+        // instead of falling back to non-dead-end Start/End squares.
+        if (wideDeadEnds.Count < 2)
+        {
+            var spurCandidates = new List<(int r, int c, int d, int nr, int nc)>();
+            for (int r = 1; r <= MaxRow; r++)
+            {
+                for (int c = 1; c <= MaxCol; c++)
+                {
+                    if (IsRamp(r, c)) continue;
+                    if ((GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F) == 0) continue;
+                    for (int d = 0; d < 4; d++)
+                    {
+                        var (nr, nc) = StepCoord(r, c, d);
+                        if (IsCellCompletelyEmpty(nr, nc))
+                            spurCandidates.Add((r, c, d, nr, nc));
+                    }
+                }
+            }
+            while (wideDeadEnds.Count < 2 && spurCandidates.Count > 0)
+            {
+                int idx = rng.Next(spurCandidates.Count);
+                var pick = spurCandidates[idx];
+                spurCandidates.RemoveAt(idx);
+                if (!IsCellCompletelyEmpty(pick.nr, pick.nc)) continue;
+                MarkSquare(pick.r, pick.c, LAYER_WIDE_BASE, pick.d);
+                MarkSquare(pick.nr, pick.nc, LAYER_WIDE_BASE, DirOpp(pick.d));
+                wideDeadEnds = CollectCleanWideDeadEnds();
             }
         }
 
