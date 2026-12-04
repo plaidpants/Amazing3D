@@ -36,6 +36,7 @@ public class AmazingMazeData
         public int normalTunnels;        // ordinary (Euclidean) covered 2-, 3- or 4-way tunnel cells on the ground
         public int crossNormalTunnels;   // ...of which at least this many sit on the solution route
         public float upperShare;         // most of the grid that may carry upper walkways (1 = no limit)
+        public float upperHeavyChance;   // chance a maze is instead built mostly up on the walkways (little ground)
         public string label;             // short name shown on the wrist map
         public string intro;             // one-line note shown the first time this level is played (null = none)
     }
@@ -43,7 +44,7 @@ public class AmazingMazeData
     static SkillConfig L(int rows, int cols, float walksPer100, int burst, float turn, float minMult, int loops,
                          float bridge = 0f, int span = 0, float upper = 0f, float ramp = 0f, float pressure = 0f, float fallback = 1f,
                          int crossT = 0, int crossR = 0, int crossU = 0, int normal = 0, int crossN = 0,
-                         float share = 1f, string label = "", string intro = null)
+                         float share = 1f, float heavy = 0f, string label = "", string intro = null)
     {
         return new SkillConfig
         {
@@ -55,7 +56,7 @@ public class AmazingMazeData
             bridgeChance = bridge, narrowBridgeChance = upper, maxBridgeSpan = span,
             rampChance = ramp, rampPressure = pressure, rampFallback = fallback,
             crossTunnels = crossT, crossRamps = crossR, crossUpperTunnels = crossU,
-            normalTunnels = normal, crossNormalTunnels = crossN, upperShare = share,
+            normalTunnels = normal, crossNormalTunnels = crossN, upperShare = share, upperHeavyChance = heavy,
             label = label, intro = intro
         };
     }
@@ -86,11 +87,11 @@ public class AmazingMazeData
         L(11, 14, 35f, 22, 0.10f, 0.75f, 1, bridge: 0.65f, span: 3, crossT: 1, normal: 3, label: "More tunnels"),
 
         // Upper walkways and straight ramps
-        L( 9,  9, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.30f, span: 3, ramp: 0.015f, pressure: 0.05f, fallback: 0.15f, crossR: 1, normal: 2, share: 0.15f, label: "Upper walkways",
+        L( 9,  9, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.30f, span: 3, ramp: 0.015f, pressure: 0.05f, fallback: 0.15f, crossR: 1, normal: 2, share: 0.15f, heavy: 0.35f, label: "Upper walkways",
            intro: "New: upper walkways. Ramps climb straight up to them."),
-        L( 9, 13, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.45f, span: 3, ramp: 0.025f, pressure: 0.10f, fallback: 0.25f, crossR: 1, normal: 2, share: 0.25f, label: "More ramps"),
-        L(11, 11, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.55f, span: 3, ramp: 0.04f, pressure: 0.15f, fallback: 0.40f, crossR: 1, normal: 2, share: 0.35f, label: "Square"),
-        L(11, 14, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.60f, span: 3, ramp: 0.06f, pressure: 0.22f, fallback: 0.55f, crossR: 1, normal: 3, share: 0.45f, label: "Busier"),
+        L( 9, 13, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.45f, span: 3, ramp: 0.025f, pressure: 0.10f, fallback: 0.25f, crossR: 1, normal: 2, share: 0.25f, heavy: 0.35f, label: "More ramps"),
+        L(11, 11, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.55f, span: 3, ramp: 0.04f, pressure: 0.15f, fallback: 0.40f, crossR: 1, normal: 2, share: 0.35f, heavy: 0.30f, label: "Square"),
+        L(11, 14, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.60f, span: 3, ramp: 0.06f, pressure: 0.22f, fallback: 0.55f, crossR: 1, normal: 3, share: 0.45f, heavy: 0.30f, label: "Busier"),
 
         // Tunnels on the upper walkways
         L( 9, 13, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.55f, span: 3, upper: 0.50f, ramp: 0.08f, pressure: 0.30f, fallback: 0.70f, crossU: 1, normal: 2, share: 0.40f, label: "Upper tunnels",
@@ -112,6 +113,7 @@ public class AmazingMazeData
 
     // Chance per maze of preferring a back-to-back or in-sight Start/End pair when one is long enough.
     public const double SURPRISE_PAIR_CHANCE = 0.45;
+    public const float UPPER_HEAVY_GROUND_SHARE = 0.30f; // ground kept in a "mostly upper" maze
     public const float SURPRISE_MIN_SHARE = 0.70f;   // a surprise pair's route is at least this share of the maze's longest
 
     public struct NodePos : IEquatable<NodePos>
@@ -233,6 +235,8 @@ public class AmazingMazeData
         public float priority;
     }
 
+    private bool buildUpperHeavy;
+
     public void MakeMaze(int skillLevel = 0, int retryDepth = 0)
     {
         SkillLevel = Mathf.Clamp(skillLevel, 0, SKILL_CONFIGS.Length - 1);
@@ -290,10 +294,28 @@ public class AmazingMazeData
         }
 
         // Early upper-walkway levels keep the upper plane to a small part of the maze.
+        // ...or, sometimes, the other way round: a "mostly upper" maze climbs early and keeps only a little ground.
+        // Decided once per maze, so a rebuild (retry) keeps the same kind of maze.
+        if (retryDepth == 0) buildUpperHeavy = cfg.upperHeavyChance > 0f && rng.NextDouble() < cfg.upperHeavyChance;
+        bool upperHeavy = buildUpperHeavy;
+        float rampChance = upperHeavy ? Mathf.Max(cfg.rampChance, 0.35f) : cfg.rampChance;
+        float rampPressure = upperHeavy ? Mathf.Max(cfg.rampPressure, 0.60f) : cfg.rampPressure;
+        float rampFallback = upperHeavy ? 1f : cfg.rampFallback;
+        int groundCellLimit = Mathf.Max(8, Mathf.RoundToInt(UPPER_HEAVY_GROUND_SHARE * cfg.rows * cfg.cols));
+        bool GroundPlaneFull()
+        {
+            if (!upperHeavy) return false;
+            int n = 0;
+            for (int gr = 1; gr <= MaxRow; gr++)
+                for (int gc = 1; gc <= MaxCol; gc++)
+                    if ((GetSquare(gr, gc, LAYER_WIDE_BASE) & 0x0F) != 0) n++;
+            return n >= groundCellLimit;
+        }
+
         int upperCellLimit = Mathf.Max(4, Mathf.RoundToInt(cfg.upperShare * cfg.rows * cfg.cols));
         bool UpperPlaneFull()
         {
-            if (cfg.upperShare >= 1f) return false;
+            if (upperHeavy || cfg.upperShare >= 1f) return false;
             int n = 0;
             for (int ur = 1; ur <= MaxRow; ur++)
                 for (int uc = 1; uc <= MaxCol; uc++)
@@ -308,7 +330,8 @@ public class AmazingMazeData
             bool curIsRamp = IsRamp(r, c);
             // Once the upper plane has its share, stop climbing and stop extending walkways (except to land off a ramp).
             bool upperFull = UpperPlaneFull();
-            bool blockUpperGrowth = upperFull && l == LAYER_NARROW_BASE && !curIsRamp;
+            bool groundFull = GroundPlaneFull();
+            bool blockUpperGrowth = (upperFull && l == LAYER_NARROW_BASE || groundFull && l == LAYER_WIDE_BASE) && !curIsRamp;
             int rampEntryMask = curIsRamp ? (GetSquare(r, c, otherPlaneBase) & 0x0F) : 0;
 
             int[] dirs = { 0, 1, 2, 3 };
@@ -345,7 +368,7 @@ public class AmazingMazeData
                     moves.Add(br);
                 }
 
-                if (cfg.allowNarrowPlane && !curIsRamp && !(upperFull && l == LAYER_WIDE_BASE) &&
+                if (cfg.allowNarrowPlane && !curIsRamp && !(upperFull && l == LAYER_WIDE_BASE) && !(groundFull && l == LAYER_NARROW_BASE) &&
                     nr > 1 && nr < MaxRow && nc > 1 && nc < MaxCol &&
                     IsCellCompletelyEmpty(nr, nc))
                 {
@@ -355,10 +378,11 @@ public class AmazingMazeData
 
                     if (canExitRamp)
                     {
-                        bool shouldRamp = (rng.NextDouble() < cfg.rampChance) ||
-                                          (stepsOnCurrentPlane >= 5 && rng.NextDouble() < cfg.rampPressure);
+                        bool shouldRamp = (groundFull && l == LAYER_WIDE_BASE) ||
+                                          (rng.NextDouble() < rampChance) ||
+                                          (stepsOnCurrentPlane >= 5 && rng.NextDouble() < rampPressure);
                         float rampBoost = shouldRamp ? 0.90f : -0.30f;
-                        if (shouldRamp || rng.NextDouble() < cfg.rampFallback)
+                        if (shouldRamp || rng.NextDouble() < rampFallback)
                         moves.Add(new GenMove
                         {
                             type = "ramp_step", dir = dir, nr = nr, nc = nc, nl = otherPlaneBase,
