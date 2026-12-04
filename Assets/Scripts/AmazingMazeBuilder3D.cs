@@ -29,10 +29,10 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     public float runSpeed = 7.2f;
     [Range(1, 20)] public int maxTeleportCellsPerJump = 6;
 
-    [Header("Architecture & Maze Settings (Skill Level 1 = Level 2 Overpass Tunnels!)")]
+    [Header("Architecture & Maze Settings")]
     public WallArchitectureStyle architectureStyle = WallArchitectureStyle.FlatEdgedMac1Bit;
-    [Tooltip("0 = Level 1 (Flat), 1 = Level 2 (Non-Euclidean Archway Overpasses!), 2 = Level 3 (Upper Narrow + Stairs), 3 = Level 4 (Hard)")]
-    [Range(0, 3)] public int skillLevel = 1;
+    [Tooltip("Starting level, 0-based (0 = Level 1, tiny and flat; 23 = Level 24, Hard). See AmazingMazeData.SKILL_CONFIGS. The last level played is remembered and takes precedence at startup.")]
+    [Range(0, 23)] public int skillLevel = 0;
     public float cellSize = 3.0f;
     public float wallHeight = 0.85f;
     [Tooltip("Height of the enclosed Non-Euclidean Archway Tunnels")]
@@ -181,14 +181,15 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     // Right-hand Ray Interactor for pointing at the Left Wrist Map Tablet buttons
     private List<MonoBehaviour> rightInteractionRays = new List<MonoBehaviour>();
-    private int hoveredWristButtonIndex = -1; // -1 = none, 0..3 = Radio L1..L4, 4 = New Game, 5 = Solution, 6 = Trophy, 7 = Toggle Penguin, 8..10 = Stats Modal
+    private int hoveredWristButtonIndex = -1; // -1 = none, 0 = Level down arrow, 1 = Level up arrow, 4 = New Game / Next Level, 5 = Solution, 6 = Trophy, 7 = Toggle Penguin, 8..10 = Stats Modal
 
     // Timer, Statistics, Solution Preview, Ambient Wind & Fireworks
     private const int TOP_BAR_HEIGHT = 36;
     private const int BOT_BAR_HEIGHT = 44;
     private int mazeOffsetX = MARGIN_X;
     private int mazeOffsetY = TOP_BAR_HEIGHT + MARGIN_Y;
-    private int pendingSkillLevel = 2;
+    private int pendingSkillLevel = 0;
+    private static int LastLevelIndex => AmazingMazeData.LevelCount - 1;
 
     private float currentMazeElapsedSeconds = 0f;
     private int lastDisplayedTimerInt = -1;
@@ -197,10 +198,12 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     private bool solutionUsedThisMaze = false;
     private bool showingStatsPage = false;
     private bool confirmingStatsReset = false;
-    private int[] levelSolveCounts = new int[4];
-    private float[] levelBestTimes = new float[4];
-    private float[] levelTotalTimes = new float[4];
-    private int[] levelTimedSolves = new int[4];
+    private int[] levelSolveCounts = new int[AmazingMazeData.LevelCount];
+    private float[] levelBestTimes = new float[AmazingMazeData.LevelCount];
+    private float[] levelTotalTimes = new float[AmazingMazeData.LevelCount];
+    private int[] levelTimedSolves = new int[AmazingMazeData.LevelCount];
+    private bool[] levelIntroSeen = new bool[AmazingMazeData.LevelCount];
+    private const float LEVEL_INTRO_SECONDS = 10f;
 
     private bool isShowingSolution = false;
     private float solutionTimerRemaining = 0f;
@@ -427,7 +430,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
         EnsureDither3DMaterials();
         LoadPersistentStats();
-        pendingSkillLevel = Mathf.Clamp(skillLevel, 0, 3);
+        skillLevel = Mathf.Clamp(PlayerPrefs.GetInt(PREFS_PREFIX + "LastLevel", skillLevel), 0, LastLevelIndex);
+        pendingSkillLevel = skillLevel;
         MazeData = new AmazingMazeData();
         MazeData.MakeMaze(skillLevel);
         lastBuiltSkillLevel = skillLevel;
@@ -636,11 +640,10 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         {
             ToggleRunMode();
         }
-        if (Input.GetKeyDown(KeyCode.Alpha1)) SelectPendingSkillLevel(0);
-        if (Input.GetKeyDown(KeyCode.Alpha2)) SelectPendingSkillLevel(1);
-        if (Input.GetKeyDown(KeyCode.Alpha3)) SelectPendingSkillLevel(2);
-        if (Input.GetKeyDown(KeyCode.Alpha4)) SelectPendingSkillLevel(3);
+        if (Input.GetKeyDown(KeyCode.LeftBracket)) StepPendingSkillLevel(-1);
+        if (Input.GetKeyDown(KeyCode.RightBracket)) StepPendingSkillLevel(+1);
         if (Input.GetKeyDown(KeyCode.N)) StartNewMazeWithPendingSkill();
+        if ((Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) && IsNextLevelOffered()) StartNewMazeWithPendingSkill();
         if (Input.GetKeyDown(KeyCode.H)) ToggleSolutionDisplay();
 #endif
         if (activePlayerHeadOrBody == null) return;
@@ -719,13 +722,28 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     public void SelectPendingSkillLevel(int newPendingLevel)
     {
-        pendingSkillLevel = Mathf.Clamp(newPendingLevel, 0, 3);
+        pendingSkillLevel = Mathf.Clamp(newPendingLevel, 0, LastLevelIndex);
         PlayClickBlipSound();
         RenderEntireMaze2D();
     }
 
+    public void StepPendingSkillLevel(int delta)
+    {
+        int target = Mathf.Clamp(pendingSkillLevel + delta, 0, LastLevelIndex);
+        if (target == pendingSkillLevel) return;
+        SelectPendingSkillLevel(target);
+    }
+
+    // After a solve, New Game becomes "Next Level" unless the player has already picked another level with the arrows.
+    bool IsNextLevelOffered()
+    {
+        return mazeSolvedState && pendingSkillLevel == skillLevel && skillLevel < LastLevelIndex;
+    }
+
     public void StartNewMazeWithPendingSkill()
     {
+        if (IsNextLevelOffered())
+            pendingSkillLevel = skillLevel + 1;
         SwitchToSkillLevel(pendingSkillLevel);
     }
 
@@ -788,8 +806,10 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     public void SwitchToSkillLevel(int newSkillLevel)
     {
         if (isGeneratingMaze) return;
-        skillLevel = Mathf.Clamp(newSkillLevel, 0, 3);
+        skillLevel = Mathf.Clamp(newSkillLevel, 0, LastLevelIndex);
         pendingSkillLevel = skillLevel;
+        PlayerPrefs.SetInt(PREFS_PREFIX + "LastLevel", skillLevel);
+        PlayerPrefs.Save();
         lastBuiltSkillLevel = skillLevel;
         ResetMazeTimerAndSolution();
         PlayClickBlipSound();
@@ -4657,30 +4677,64 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     /* ============================================================================
      * PERSISTENT STATS, PROCEDURAL AUDIO (WIND / FANFARE) & FIREWORKS CELEBRATION
      * ============================================================================ */
+    // Stats from the original 4-level game do not map onto the 24 levels, so they live under new keys
+    // and the old "Amazing_*_L0..L3" keys are deleted once.
+    private const string PREFS_PREFIX = "Amazing24_";
+
     void LoadPersistentStats()
     {
-        for (int i = 0; i < 4; i++)
+        if (PlayerPrefs.HasKey("Amazing_Solves_L0") || PlayerPrefs.HasKey("Amazing_BestTime_L0"))
         {
-            levelSolveCounts[i] = PlayerPrefs.GetInt($"Amazing_Solves_L{i}", 0);
-            levelBestTimes[i]   = PlayerPrefs.GetFloat($"Amazing_BestTime_L{i}", 0f);
-            levelTotalTimes[i]  = PlayerPrefs.GetFloat($"Amazing_TotalTime_L{i}", 0f);
-            levelTimedSolves[i] = PlayerPrefs.GetInt($"Amazing_TimedSolves_L{i}", 0);
+            for (int i = 0; i < 4; i++)
+            {
+                PlayerPrefs.DeleteKey($"Amazing_Solves_L{i}");
+                PlayerPrefs.DeleteKey($"Amazing_BestTime_L{i}");
+                PlayerPrefs.DeleteKey($"Amazing_TotalTime_L{i}");
+                PlayerPrefs.DeleteKey($"Amazing_TimedSolves_L{i}");
+            }
+            PlayerPrefs.Save();
+        }
+
+        for (int i = 0; i < AmazingMazeData.LevelCount; i++)
+        {
+            levelSolveCounts[i] = PlayerPrefs.GetInt($"{PREFS_PREFIX}Solves_L{i}", 0);
+            levelBestTimes[i]   = PlayerPrefs.GetFloat($"{PREFS_PREFIX}BestTime_L{i}", 0f);
+            levelTotalTimes[i]  = PlayerPrefs.GetFloat($"{PREFS_PREFIX}TotalTime_L{i}", 0f);
+            levelTimedSolves[i] = PlayerPrefs.GetInt($"{PREFS_PREFIX}TimedSolves_L{i}", 0);
+            levelIntroSeen[i]   = PlayerPrefs.GetInt($"{PREFS_PREFIX}IntroSeen_L{i}", 0) != 0;
         }
     }
 
     void SavePersistentStats(int lvl)
     {
-        if (lvl < 0 || lvl >= 4) return;
-        PlayerPrefs.SetInt($"Amazing_Solves_L{lvl}", levelSolveCounts[lvl]);
-        PlayerPrefs.SetFloat($"Amazing_BestTime_L{lvl}", levelBestTimes[lvl]);
-        PlayerPrefs.SetFloat($"Amazing_TotalTime_L{lvl}", levelTotalTimes[lvl]);
-        PlayerPrefs.SetInt($"Amazing_TimedSolves_L{lvl}", levelTimedSolves[lvl]);
+        if (lvl < 0 || lvl >= AmazingMazeData.LevelCount) return;
+        PlayerPrefs.SetInt($"{PREFS_PREFIX}Solves_L{lvl}", levelSolveCounts[lvl]);
+        PlayerPrefs.SetFloat($"{PREFS_PREFIX}BestTime_L{lvl}", levelBestTimes[lvl]);
+        PlayerPrefs.SetFloat($"{PREFS_PREFIX}TotalTime_L{lvl}", levelTotalTimes[lvl]);
+        PlayerPrefs.SetInt($"{PREFS_PREFIX}TimedSolves_L{lvl}", levelTimedSolves[lvl]);
         PlayerPrefs.Save();
+    }
+
+    // The one-line "New: ..." note for a level shows in the top bar for the first seconds of its first maze.
+    string GetActiveLevelIntroNote()
+    {
+        if (mazeSolvedState || skillLevel < 0 || skillLevel >= AmazingMazeData.LevelCount) return null;
+        if (levelIntroSeen[skillLevel]) return null;
+        string note = AmazingMazeData.SKILL_CONFIGS[skillLevel].intro;
+        if (string.IsNullOrEmpty(note)) return null;
+        if (currentMazeElapsedSeconds >= LEVEL_INTRO_SECONDS)
+        {
+            levelIntroSeen[skillLevel] = true;
+            PlayerPrefs.SetInt($"{PREFS_PREFIX}IntroSeen_L{skillLevel}", 1);
+            PlayerPrefs.Save();
+            return null;
+        }
+        return note;
     }
 
     float GetLevelAverageTime(int lvl)
     {
-        if (lvl < 0 || lvl >= 4) return 0f;
+        if (lvl < 0 || lvl >= AmazingMazeData.LevelCount) return 0f;
         if (levelTimedSolves[lvl] > 0 && levelTotalTimes[lvl] > 0f)
             return levelTotalTimes[lvl] / levelTimedSolves[lvl];
         if (levelSolveCounts[lvl] == 1 && levelBestTimes[lvl] > 0f)
@@ -4690,16 +4744,16 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     void ClearAllPersistentStats()
     {
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < AmazingMazeData.LevelCount; i++)
         {
             levelSolveCounts[i] = 0;
             levelBestTimes[i] = 0f;
             levelTotalTimes[i] = 0f;
             levelTimedSolves[i] = 0;
-            PlayerPrefs.DeleteKey($"Amazing_Solves_L{i}");
-            PlayerPrefs.DeleteKey($"Amazing_BestTime_L{i}");
-            PlayerPrefs.DeleteKey($"Amazing_TotalTime_L{i}");
-            PlayerPrefs.DeleteKey($"Amazing_TimedSolves_L{i}");
+            PlayerPrefs.DeleteKey($"{PREFS_PREFIX}Solves_L{i}");
+            PlayerPrefs.DeleteKey($"{PREFS_PREFIX}BestTime_L{i}");
+            PlayerPrefs.DeleteKey($"{PREFS_PREFIX}TotalTime_L{i}");
+            PlayerPrefs.DeleteKey($"{PREFS_PREFIX}TimedSolves_L{i}");
         }
         PlayerPrefs.Save();
     }
@@ -5296,7 +5350,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     {
         mazeSolvedState = true;
         showVictoryPenguin = true;
-        int lvl = Mathf.Clamp(skillLevel, 0, 3);
+        int lvl = Mathf.Clamp(skillLevel, 0, LastLevelIndex);
         if (!solutionUsedThisMaze)
         {
             levelSolveCounts[lvl]++;
@@ -5424,17 +5478,14 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     void GetWristButtonRect(int btnIndex, out int x0, out int y0, out int w, out int h)
     {
         int barTop = fbHeight - BOT_BAR_HEIGHT;
-        if (btnIndex >= 0 && btnIndex <= 3)
+        if (btnIndex == 0 || btnIndex == 1)
         {
-            // 4 circular Radio Buttons between "Easy" and "Hard"
-            int firstRadioCenterX = 72;
-            int radioSpacing = 28;
-            int cx = firstRadioCenterX + btnIndex * radioSpacing;
-            int cy = barTop + BOT_BAR_HEIGHT / 2;
-            w = 24;
-            h = 28;
-            x0 = cx - w / 2;
-            y0 = cy - h / 2;
+            // Level stepper arrow boxes: "Level [<] 7 [>]". The hit area is a little larger than the drawn box.
+            GetLevelStepperArrowBox(btnIndex, out int bx, out int by, out int bs);
+            w = bs + 6;
+            h = BOT_BAR_HEIGHT - 8;
+            x0 = bx - 3;
+            y0 = barTop + 4;
         }
         else if (btnIndex == 4)
         {
@@ -5549,14 +5600,14 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             return;
         }
 
-        if (btnIndex >= 0 && btnIndex <= 3)
+        if (btnIndex == 0 || btnIndex == 1)
         {
-            // Radio button: select skill level (Easy..Hard) without immediately regenerating the maze
-            SelectPendingSkillLevel(btnIndex);
+            // Level stepper arrows: pick a level without regenerating; New Game builds it
+            StepPendingSkillLevel(btnIndex == 0 ? -1 : +1);
         }
         else if (btnIndex == 4)
         {
-            // "New Game" button: generate a new maze at the selected radio button skill level
+            // "New Game" builds the picked level; after a solve it reads "Next Level" and builds the next one
             StartNewMazeWithPendingSkill();
         }
         else if (btnIndex == 5)
@@ -6395,6 +6446,64 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         }
     }
 
+    // Classic Macintosh (1984) scroll-bar arrow, pointing up: 15 x 12 px outline.
+    private static readonly string[] SCROLL_ARROW_UP_15X12 = new string[]
+    {
+        ".......#.......",
+        "......#.#......",
+        ".....#...#.....",
+        "....#.....#....",
+        "...#.......#...",
+        "..#.........#..",
+        ".#...........#.",
+        "#####.....#####",
+        "....#.....#....",
+        "....#.....#....",
+        "....#.....#....",
+        "....#######....",
+    };
+
+    void GetLevelStepperArrowBox(int which, out int x0, out int y0, out int size)
+    {
+        size = 24;
+        int barTop = fbHeight - BOT_BAR_HEIGHT;
+        y0 = barTop + (BOT_BAR_HEIGHT - size) / 2;
+        const int firstBoxX = 58;
+        const int numberFieldW = 30;
+        x0 = (which == 0) ? firstBoxX : firstBoxX + size + numberFieldW;
+    }
+
+    // A scroll-bar arrow box: 1px frame, hollow arrow; filled (highlighted) while pointed at; dotted when it can't move further.
+    void DrawScrollArrowBoxFB(int x0, int y0, int size, bool pointsRight, bool highlighted, bool enabled)
+    {
+        FillRectFB(x0, y0, size, size, 0);
+        FillRectFB(x0, y0, size, 1, 1);
+        FillRectFB(x0, y0 + size - 1, size, 1, 1);
+        FillRectFB(x0, y0, 1, size, 1);
+        FillRectFB(x0 + size - 1, y0, 1, size, 1);
+
+        int rows = SCROLL_ARROW_UP_15X12.Length;      // 12: becomes the arrow's width
+        int cols = SCROLL_ARROW_UP_15X12[0].Length;   // 15: becomes the arrow's height
+        int ax = x0 + (size - rows) / 2;
+        int ay = y0 + (size - cols) / 2;
+        for (int i = 0; i < rows; i++)
+        {
+            string row = SCROLL_ARROW_UP_15X12[i];
+            int first = row.IndexOf('#');
+            int last = row.LastIndexOf('#');
+            for (int j = 0; j < cols; j++)
+            {
+                bool outline = row[j] == '#';
+                bool inside = j >= first && j <= last;
+                bool on = highlighted ? inside : outline;
+                if (!on) continue;
+                if (!enabled && ((i + j) & 1) == 1) continue;
+                int px = pointsRight ? ax + (rows - 1 - i) : ax + i;
+                SetPixelFB(px, ay + j, 1);
+            }
+        }
+    }
+
     static string FormatTimeMMSS(float sec)
     {
         if (sec <= 0.01f) return "--:--";
@@ -6431,14 +6540,17 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         FillRectFB(0, 0, 2, TOP_BAR_HEIGHT, 1);
         FillRectFB(fbWidth - 2, 0, 2, TOP_BAR_HEIGHT, 1);
 
-        int statsLvl = Mathf.Clamp(pendingSkillLevel, 0, 3);
+        int statsLvl = Mathf.Clamp(pendingSkillLevel, 0, LastLevelIndex);
         int solves = levelSolveCounts[statsLvl];
         float best = levelBestTimes[statsLvl];
 
         string solvedPrefix = solutionUsedThisMaze ? "Solved (w/ Sol)" : "Solved!";
+        string introNote = GetActiveLevelIntroNote();
         string statusText = mazeSolvedState
             ? string.Format("{0}  Time: {1}   Solves: {2}   Best: {3}", solvedPrefix, FormatTimeMMSS(currentMazeElapsedSeconds), solves, FormatTimeMMSS(best))
-            : string.Format("Time: {0}    Lv.{1} Solves: {2}    Best: {3}", FormatTimeMMSS(currentMazeElapsedSeconds), statsLvl + 1, solves, FormatTimeMMSS(best));
+            : (introNote != null && statsLvl == skillLevel)
+                ? introNote
+                : string.Format("Time: {0}    Lv.{1} Solves: {2}    Best: {3}", FormatTimeMMSS(currentMazeElapsedSeconds), statsLvl + 1, solves, FormatTimeMMSS(best));
 
         int textW = MeasureChicagoText(statusText);
         int startX = Mathf.Max(8, (fbWidth - 32 - textW) / 2);
@@ -6483,26 +6595,33 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         FillRectFB(fbWidth - 2, barY, 2, BOT_BAR_HEIGHT, 1);
 
         int textY = barY + (BOT_BAR_HEIGHT - 14) / 2;
-        int radioCenterY = barY + BOT_BAR_HEIGHT / 2;
 
-        // 1. "Easy  (•) ( ) ( ) ( )  Hard" Radio Button Group on Left
-        DrawChicagoTextFB(12, textY, "Easy", 1);
-
-        for (int r = 0; r < 4; r++)
+        // 1. "Level [<] 7 [>]" stepper on the left, built from 1984 scroll-bar arrow boxes
+        DrawChicagoTextFB(12, textY, "Level", 1);
+        for (int b = 0; b < 2; b++)
         {
-            GetWristButtonRect(r, out int rx, out int ry, out int rw, out int rh);
-            int cx = rx + rw / 2;
-            bool isSelected = (pendingSkillLevel == r);
-            bool isHovered = (hoveredWristButtonIndex == r);
-            DrawRadioButtonPrimitiveFB(cx, radioCenterY, isSelected, isHovered);
+            GetLevelStepperArrowBox(b, out int bx, out int by, out int bs);
+            bool enabled = (b == 0) ? pendingSkillLevel > 0 : pendingSkillLevel < LastLevelIndex;
+            bool hovered = enabled && hoveredWristButtonIndex == b;
+            DrawScrollArrowBoxFB(bx, by, bs, b == 1, hovered, enabled);
+        }
+        GetLevelStepperArrowBox(0, out int lbx, out int lby, out int lbs);
+        GetLevelStepperArrowBox(1, out int rbx, out int rby, out int rbs);
+        string lvlStr = (pendingSkillLevel + 1).ToString();
+        int fieldX = lbx + lbs;
+        int fieldW = rbx - fieldX;
+        DrawChicagoTextFB(fieldX + (fieldW - MeasureChicagoText(lvlStr)) / 2, textY, lvlStr, 1);
+        if (pendingSkillLevel != skillLevel)
+        {
+            // Picked but not built yet: underline the number, like a pending selection
+            int uw = MeasureChicagoText(lvlStr);
+            FillRectFB(fieldX + (fieldW - uw) / 2, textY + 15, uw, 1, 1);
         }
 
-        DrawChicagoTextFB(176, textY, "Hard", 1);
-
-        // 2. "New Game" and "Solution" Macintosh Rounded-Rectangle Buttons on Right
+        // 2. "New Game" / "Next Level" and "Solution" Macintosh Rounded-Rectangle Buttons on Right
         GetWristButtonRect(4, out int newX, out int newY, out int newW, out int newH);
         bool newInvert = (hoveredWristButtonIndex == 4);
-        DrawMacRoundRectButtonFB(newX, newY, newW, newH, "New Game", newInvert);
+        DrawMacRoundRectButtonFB(newX, newY, newW, newH, IsNextLevelOffered() ? "Next Level" : "New Game", newInvert);
 
         GetWristButtonRect(5, out int solX, out int solY, out int solW, out int solH);
         bool solInvert = (hoveredWristButtonIndex == 5) || isShowingSolution;
@@ -6663,16 +6782,20 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         DrawChicagoTextFB(colAvgRight - MeasureChicagoText("Avg"), headerY, "Avg", 1);
         FillRectFB(mx + 12, headerY + 17, mw - 24, 2, 1);
 
-        string[] lvlNames = { "Lv.1 Easy", "Lv.2", "Lv.3", "Lv.4 Hard" };
-        int activeLvl = Mathf.Clamp(pendingSkillLevel, 0, 3);
+        int activeLvl = Mathf.Clamp(pendingSkillLevel, 0, LastLevelIndex);
         int totalSolves = 0;
         float totalTime = 0f;
         int totalTimed = 0;
         float overallBest = 0f;
 
-        for (int i = 0; i < 4; i++)
+        // Totals cover every level; the table shows a window of rows around the picked level.
+        const int visibleRows = 5;
+        const int rowH = 20;
+        int firstRow = Mathf.Clamp(activeLvl - visibleRows / 2, 0, Mathf.Max(0, AmazingMazeData.LevelCount - visibleRows));
+        int labelMaxW = (colSolvesRight - 44) - (colLevelX - 4);
+
+        for (int i = 0; i < AmazingMazeData.LevelCount; i++)
         {
-            int ry = headerY + 24 + i * 24;
             int solves = levelSolveCounts[i];
             float best = levelBestTimes[i];
             float avg = GetLevelAverageTime(i);
@@ -6691,7 +6814,12 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             if (best > 0f && (overallBest <= 0f || best < overallBest))
                 overallBest = best;
 
-            string lbl = (i == activeLvl) ? (">" + lvlNames[i]) : (" " + lvlNames[i]);
+            if (i < firstRow || i >= firstRow + visibleRows) continue;
+            int ry = headerY + 24 + (i - firstRow) * rowH;
+
+            string lbl = ((i == activeLvl) ? ">" : " ") + "Lv." + (i + 1) + " " + AmazingMazeData.SKILL_CONFIGS[i].label;
+            while (lbl.Length > 6 && MeasureChicagoText(lbl) > labelMaxW)
+                lbl = lbl.Substring(0, lbl.Length - 1);
             DrawChicagoTextFB(colLevelX - 4, ry, lbl, 1);
 
             string sStr = solves.ToString();
@@ -6701,10 +6829,10 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             DrawChicagoTextFB(colBestRight - MeasureChicagoText(bStr), ry, bStr, 1);
             DrawChicagoTextFB(colAvgRight - MeasureChicagoText(aStr), ry, aStr, 1);
 
-            if (i < 3) FillRectFB(mx + 14, ry + 18, mw - 28, 1, 1);
+            if (i < firstRow + visibleRows - 1) FillRectFB(mx + 14, ry + 16, mw - 28, 1, 1);
         }
 
-        int totalY = headerY + 24 + 4 * 24 + 4;
+        int totalY = headerY + 24 + visibleRows * rowH + 4;
         FillRectFB(mx + 12, totalY - 6, mw - 24, 2, 1);
         float overallAvg = (totalTimed > 0) ? (totalTime / totalTimed) : 0f;
         DrawChicagoTextFB(colLevelX, totalY, "Total", 1);

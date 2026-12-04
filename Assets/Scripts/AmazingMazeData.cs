@@ -19,18 +19,82 @@ public class AmazingMazeData
     {
         public int rows, cols;
         public bool allowWideBridges, allowNarrowPlane, allowNarrowBridges;
-        public int numWalks;
-        public float rampChance, bridgeChance;
-        public string label;
+        public float walksPer100;        // carving walks per 100 cells (fill / branchiness)
+        public float rampChance;         // chance a possible ramp is preferred
+        public float rampPressure;       // chance of forcing a ramp after 5 steps on one plane
+        public float rampFallback;       // chance an unwanted ramp is still offered as a low-priority move (1 = original game)
+        public float bridgeChance;       // ground-plane tunnel crossing preference
+        public float narrowBridgeChance; // upper-walkway tunnel crossing preference
+        public int maxBridgeSpan;        // longest run of consecutive tunnel crossings (1..3)
+        public int burstSteps;           // corridor run length before a new branch starts
+        public float turnBonus;          // twistiness: preference for turning
+        public float minMult;            // min solution moves = (rows + cols) * minMult
+        public int crossTunnels;         // solution must pass through at least this many tunnel cells (either plane)
+        public int crossRamps;           // ...and climb at least this many ramps
+        public int crossUpperTunnels;    // ...and pass at least this many upper-walkway tunnel cells
+        public int loops;                // extra openings that make more than one route
+        public string label;             // short name shown on the wrist map
+        public string intro;             // one-line note shown the first time this level is played (null = none)
     }
 
+    static SkillConfig L(int rows, int cols, float walksPer100, int burst, float turn, float minMult, int loops,
+                         float bridge = 0f, int span = 0, float upper = 0f, float ramp = 0f, float pressure = 0f, float fallback = 1f,
+                         int crossT = 0, int crossR = 0, int crossU = 0, string label = "", string intro = null)
+    {
+        return new SkillConfig
+        {
+            rows = rows, cols = cols,
+            allowWideBridges = bridge > 0f,
+            allowNarrowPlane = ramp > 0f || pressure > 0f,
+            allowNarrowBridges = upper > 0f,
+            walksPer100 = walksPer100, burstSteps = burst, turnBonus = turn, minMult = minMult, loops = loops,
+            bridgeChance = bridge, narrowBridgeChance = upper, maxBridgeSpan = span,
+            rampChance = ramp, rampPressure = pressure, rampFallback = fallback,
+            crossTunnels = crossT, crossRamps = crossR, crossUpperTunnels = crossU,
+            label = label, intro = intro
+        };
+    }
+
+    // 24 levels: Level 1 is a tiny flat maze, Level 24 matches the original 4-level game's Hard setting.
     public static readonly SkillConfig[] SKILL_CONFIGS = new SkillConfig[]
     {
-        new SkillConfig { rows = 19, cols = 31, allowWideBridges = false, allowNarrowPlane = false, allowNarrowBridges = false, numWalks = 55,  rampChance = 0f,    bridgeChance = 0f,    label = "Level 1 (Easy): Wide paths only" },
-        new SkillConfig { rows = 19, cols = 31, allowWideBridges = true,  allowNarrowPlane = false, allowNarrowBridges = false, numWalks = 150, rampChance = 0f,    bridgeChance = 0.65f, label = "Level 2: Wide paths + 90 deg tunnels" },
-        new SkillConfig { rows = 20, cols = 32, allowWideBridges = true,  allowNarrowPlane = true,  allowNarrowBridges = true,  numWalks = 340, rampChance = 0.16f, bridgeChance = 0.70f, label = "Level 3: Upper Narrow Walkways + Tunnels" },
-        new SkillConfig { rows = 20, cols = 32, allowWideBridges = true,  allowNarrowPlane = true,  allowNarrowBridges = true,  numWalks = 520, rampChance = 0.24f, bridgeChance = 0.92f, label = "Level 4 (Hard): Max Tunnels & Ramps" }
+        //  rows cols walks burst turn  minMult loops
+        L( 5,  9, 10f, 999, 0.05f, 0.60f, 1, label: "First steps",
+           intro: "Find your way from the dot to the square."),
+        L( 7, 11, 10f, 999, 0.05f, 0.60f, 2, label: "Bigger"),
+        L( 9, 13, 10f, 999, 0.05f, 0.60f, 2, label: "Bigger"),
+        L(11, 17, 10f, 999, 0.05f, 0.60f, 3, label: "Bigger"),
+
+        L( 9, 13, 25f, 22, 0.10f, 0.75f, 2, bridge: 0.25f, span: 1, crossT: 1, label: "First tunnels",
+           intro: "New: tunnels. Two paths cross inside without meeting."),
+        L(11, 17, 25f, 22, 0.10f, 0.75f, 2, bridge: 0.40f, span: 1, crossT: 1, label: "More tunnels"),
+        L(13, 21, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.50f, span: 2, crossT: 1, label: "Longer tunnels"),
+        L(15, 25, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.60f, span: 3, crossT: 1, label: "Longer tunnels"),
+        L(19, 31, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.65f, span: 3, crossT: 1, label: "Full size"),
+
+        L(11, 17, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.30f, span: 3, ramp: 0.015f, pressure: 0.05f, fallback: 0.15f, crossR: 1, label: "Upper walkways",
+           intro: "New: upper walkways. Ramps climb straight up to them."),
+        L(13, 21, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.45f, span: 3, ramp: 0.025f, pressure: 0.10f, fallback: 0.25f, crossR: 1, label: "More ramps"),
+        L(15, 25, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.55f, span: 3, ramp: 0.04f, pressure: 0.15f, fallback: 0.40f, crossR: 1, label: "Bigger"),
+        L(17, 27, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.60f, span: 3, ramp: 0.06f, pressure: 0.22f, fallback: 0.55f, crossR: 1, label: "Bigger"),
+
+        L(13, 21, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.55f, span: 3, upper: 0.50f, ramp: 0.08f, pressure: 0.30f, fallback: 0.70f, crossU: 1, label: "Upper tunnels",
+           intro: "New: tunnels on the upper walkways too."),
+        L(15, 25, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.60f, span: 3, upper: 0.60f, ramp: 0.10f, pressure: 0.35f, fallback: 0.85f, crossU: 1, label: "More upper tunnels"),
+        L(17, 27, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.65f, span: 3, upper: 0.65f, ramp: 0.12f, pressure: 0.40f, crossU: 1, label: "Bigger"),
+        L(20, 32, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.70f, span: 3, upper: 0.70f, ramp: 0.16f, pressure: 0.45f, crossU: 1, label: "Full size"),
+
+        L(15, 25, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.70f, span: 3, upper: 0.70f, ramp: 0.16f, pressure: 0.45f, crossT: 1, crossR: 1, label: "Mixed"),
+        L(17, 27, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.72f, span: 3, upper: 0.72f, ramp: 0.16f, pressure: 0.45f, crossT: 1, crossR: 1, label: "Mixed"),
+        L(19, 31, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.78f, span: 3, upper: 0.78f, ramp: 0.18f, pressure: 0.45f, crossT: 1, crossR: 1, label: "Everything"),
+
+        L(20, 32, 81f, 14, 0.22f, 0.98f, 0, bridge: 0.82f, span: 3, upper: 0.82f, ramp: 0.20f, pressure: 0.45f, crossT: 2, crossR: 2, label: "Denser"),
+        L(20, 32, 81f, 14, 0.22f, 1.02f, 0, bridge: 0.86f, span: 3, upper: 0.86f, ramp: 0.21f, pressure: 0.45f, crossT: 2, crossR: 2, label: "Longer route"),
+        L(20, 32, 81f, 14, 0.22f, 1.02f, 0, bridge: 0.90f, span: 3, upper: 0.90f, ramp: 0.22f, pressure: 0.45f, crossT: 2, crossR: 2, label: "Denser"),
+        L(20, 32, 81.25f, 14, 0.18f, 1.05f, 0, bridge: 0.92f, span: 3, upper: 0.92f, ramp: 0.24f, pressure: 0.45f, crossT: 2, crossR: 2, label: "Hard"),
     };
+
+    public static int LevelCount => SKILL_CONFIGS.Length;
 
     public struct NodePos : IEquatable<NodePos>
     {
@@ -172,7 +236,8 @@ public class AmazingMazeData
             var mids = new List<(int r, int c)>();
             (int r, int c) cur = (r, c);
 
-            for (int span = 1; span <= 3; span++)
+            int maxSpan = Mathf.Clamp(cfg.maxBridgeSpan, 1, 3);
+            for (int span = 1; span <= maxSpan; span++)
             {
                 var mid = StepCoord(cur.r, cur.c, dir);
                 if (!IsBridge(mid.r, mid.c, baseLayer, dir)) break;
@@ -219,7 +284,7 @@ public class AmazingMazeData
 
                 if (IsPlaneBaseFree(nr, nc, l))
                 {
-                    float turnBonus = (dir != lastDir) ? 0.18f : 0f;
+                    float turnBonus = (dir != lastDir) ? cfg.turnBonus : 0f;
                     float weaveBonus = (l == LAYER_NARROW_BASE && GetSquare(nr, nc, LAYER_WIDE_BASE) != 0) ? 0.25f : 0f;
                     moves.Add(new GenMove
                     {
@@ -231,7 +296,8 @@ public class AmazingMazeData
                 var br = FindSamePlaneBridgeMove(r, c, l, dir);
                 if (br != null)
                 {
-                    float bridgeBoost = (rng.NextDouble() < cfg.bridgeChance) ? 1.35f : 0.40f;
+                    float chance = (l == LAYER_WIDE_BASE) ? cfg.bridgeChance : cfg.narrowBridgeChance;
+                    float bridgeBoost = (rng.NextDouble() < chance) ? 1.35f : 0.40f;
                     br.priority = (float)rng.NextDouble() + bridgeBoost;
                     moves.Add(br);
                 }
@@ -247,8 +313,9 @@ public class AmazingMazeData
                     if (canExitRamp)
                     {
                         bool shouldRamp = (rng.NextDouble() < cfg.rampChance) ||
-                                          (stepsOnCurrentPlane >= 5 && rng.NextDouble() < 0.45);
+                                          (stepsOnCurrentPlane >= 5 && rng.NextDouble() < cfg.rampPressure);
                         float rampBoost = shouldRamp ? 0.90f : -0.30f;
+                        if (shouldRamp || rng.NextDouble() < cfg.rampFallback)
                         moves.Add(new GenMove
                         {
                             type = "ramp_step", dir = dir, nr = nr, nc = nc, nl = otherPlaneBase,
@@ -268,9 +335,10 @@ public class AmazingMazeData
         activeNodes.Add(seedNode);
         allCarvedNodes.Add(seedNode);
 
-        int maxStepsPerBurst = (SkillLevel == 0) ? 999 : (SkillLevel == 1 ? 22 : 14);
+        int maxStepsPerBurst = Mathf.Max(1, cfg.burstSteps);
+        int numWalks = Mathf.Max(6, Mathf.RoundToInt(cfg.walksPer100 * cfg.rows * cfg.cols / 100f));
 
-        for (int walkIdx = 0; walkIdx < cfg.numWalks && activeNodes.Count > 0; walkIdx++)
+        for (int walkIdx = 0; walkIdx < numWalks && activeNodes.Count > 0; walkIdx++)
         {
             int pickIdx = rng.Next(activeNodes.Count);
             NodePos origin = activeNodes[pickIdx];
@@ -340,6 +408,70 @@ public class AmazingMazeData
                     allCarvedNodes.Add(node);
                 }
             }
+        }
+
+        // Loops: open a few walls between plain ground cells that are far apart along the maze,
+        // so early levels have more than one route and a wrong turn is not a long backtrack.
+        if (cfg.loops > 0)
+        {
+            bool IsPlainGround(int r, int c) =>
+                r >= 1 && r <= MaxRow && c >= 1 && c <= MaxCol && !IsRamp(r, c) &&
+                (GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F) != 0 &&
+                GetSquare(r, c, LAYER_WIDE_BRIDGE) == 0 &&
+                GetSquare(r, c, LAYER_NARROW_BASE) == 0 &&
+                GetSquare(r, c, LAYER_NARROW_BRIDGE) == 0;
+
+            var wallCandidates = new List<(int r, int c, int d)>();
+            for (int r = 1; r <= MaxRow; r++)
+                for (int c = 1; c <= MaxCol; c++)
+                {
+                    if (!IsPlainGround(r, c)) continue;
+                    foreach (int d in new[] { DIR_RIGHT, DIR_DOWN })
+                    {
+                        var (nr, nc) = StepCoord(r, c, d);
+                        if (IsPlainGround(nr, nc) && !MemberOf(d, r, c, LAYER_WIDE_BASE))
+                            wallCandidates.Add((r, c, d));
+                    }
+                }
+
+            int minLoopLen = Mathf.Max(6, (MaxRow + MaxCol) / 3);
+            int opened = 0, attempts = 0;
+            while (opened < cfg.loops && wallCandidates.Count > 0 && attempts < 60)
+            {
+                attempts++;
+                int idx = rng.Next(wallCandidates.Count);
+                var w = wallCandidates[idx];
+                wallCandidates.RemoveAt(idx);
+                var (nr, nc) = StepCoord(w.r, w.c, w.d);
+                int around = FindShortestPath(new NodePos(w.r, w.c, LAYER_WIDE_BASE), new NodePos(nr, nc, LAYER_WIDE_BASE)).Count - 1;
+                if (around < minLoopLen) continue;
+                MarkSquare(w.r, w.c, LAYER_WIDE_BASE, w.d);
+                MarkSquare(nr, nc, LAYER_WIDE_BASE, DirOpp(w.d));
+                opened++;
+            }
+        }
+
+        // Does the route from a to b pass through the features this level is meant to teach?
+        bool MeetsCrossingRequirement(NodePos a, NodePos b)
+        {
+            if (cfg.crossTunnels <= 0 && cfg.crossRamps <= 0 && cfg.crossUpperTunnels <= 0) return true;
+            var path = FindShortestPath(a, b);
+            var tunnelCells = new HashSet<(int, int)>();
+            var upperTunnelCells = new HashSet<(int, int)>();
+            var rampCells = new HashSet<(int, int)>();
+            foreach (var n in path)
+            {
+                if (IsRamp(n.r, n.c)) { rampCells.Add((n.r, n.c)); continue; }
+                int baseL = BaseLayerOfPlane(n.layer);
+                int bridgeL = BridgeLayerOfPlane(n.layer);
+                bool isTunnel = (GetSquare(n.r, n.c, baseL) & 0x0F) != 0 && (GetSquare(n.r, n.c, bridgeL) & 0x0F) != 0;
+                if (!isTunnel) continue;
+                tunnelCells.Add((n.r, n.c));
+                if (baseL == LAYER_NARROW_BASE) upperTunnelCells.Add((n.r, n.c));
+            }
+            return tunnelCells.Count >= cfg.crossTunnels &&
+                   rampCells.Count >= cfg.crossRamps &&
+                   upperTunnelCells.Count >= cfg.crossUpperTunnels;
         }
 
         // Select Start (●) and End (■) dead-ends
@@ -421,8 +553,7 @@ public class AmazingMazeData
             return distMap;
         }
 
-        float minMult = (SkillLevel == 3) ? 1.05f : 0.85f;
-        int minSolutionMoves = Mathf.Max(12, Mathf.FloorToInt((MaxRow + MaxCol) * minMult));
+        int minSolutionMoves = Mathf.Max(8, Mathf.FloorToInt((MaxRow + MaxCol) * cfg.minMult));
 
         if (wideDeadEnds.Count >= 2)
         {
@@ -464,7 +595,25 @@ public class AmazingMazeData
             {
                 longPairs.Sort((p, q) => q.score.CompareTo(p.score));
                 int topCount = Mathf.Max(1, Mathf.CeilToInt(longPairs.Count * 0.35f));
-                chosen = longPairs[rng.Next(topCount)];
+
+                // Prefer a top pair whose route uses this level's features; then any long pair; else rebuild.
+                var order = new List<int>();
+                for (int i = 0; i < topCount; i++) order.Add(i);
+                for (int i = order.Count - 1; i > 0; i--) { int j = rng.Next(i + 1); (order[i], order[j]) = (order[j], order[i]); }
+                for (int i = topCount; i < longPairs.Count; i++) order.Add(i);
+
+                int found = -1, checks = 0;
+                foreach (int i in order)
+                {
+                    if (checks++ >= 150) break;
+                    if (MeetsCrossingRequirement(longPairs[i].a, longPairs[i].b)) { found = i; break; }
+                }
+                if (found < 0 && retryDepth < 20)
+                {
+                    MakeMaze(skillLevel, retryDepth + 1);
+                    return;
+                }
+                chosen = longPairs[found >= 0 ? found : rng.Next(topCount)];
             }
 
             if (bestMoves >= 0 || longPairs.Count > 0)
