@@ -188,6 +188,13 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     private const int BOT_BAR_HEIGHT = 44;
     private int mazeOffsetX = MARGIN_X;
     private int mazeOffsetY = TOP_BAR_HEIGHT + MARGIN_Y;
+    // Whole-number zoom for the maze part of the wrist map. Maze drawing works in 1x "map space" whose origin is
+    // (mazeOffsetX, mazeOffsetY); while mapSpaceDrawing is set, SetPixelFB/FillRectFB/FillGrayRectFB scale about it.
+    private int mapZoom = 1;
+    private bool mapSpaceDrawing = false;
+    private const int MIN_CANVAS_W = 481;
+    private const int MIN_MAP_AREA_H = 317;
+    private const int MAX_MAP_AREA_H = 380;
     private int pendingSkillLevel = 0;
     private static int LastLevelIndex => AmazingMazeData.LevelCount - 1;
 
@@ -1171,10 +1178,24 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
         int rawMazeW = MazeData.MaxCol * TILE_STRIDE + 1;
         int rawMazeH = MazeData.MaxRow * TILE_STRIDE + 1;
-        int canvasW = Mathf.Max(481, rawMazeW + MARGIN_X * 2);
-        int canvasMazeAreaH = Mathf.Max(317, rawMazeH + MARGIN_Y * 2);
-        mazeOffsetX = (canvasW - rawMazeW) / 2;
-        mazeOffsetY = TOP_BAR_HEIGHT + (canvasMazeAreaH - rawMazeH) / 2;
+        int canvasW = Mathf.Max(MIN_CANVAS_W, rawMazeW + MARGIN_X * 2);
+
+        // Small mazes are drawn at a whole-number zoom (every map pixel becomes a 2x2, 3x3... block) so they
+        // fill the wrist map. The map area may grow taller, up to MAX_MAP_AREA_H, to allow a bigger zoom.
+        mapZoom = 1;
+        for (int z = 4; z >= 2; z--)
+        {
+            if (rawMazeW * z + 2 * z + MARGIN_X * 2 <= canvasW && rawMazeH * z + 2 * z + MARGIN_Y * 2 <= MAX_MAP_AREA_H)
+            {
+                mapZoom = z;
+                break;
+            }
+        }
+        int zoomedW = rawMazeW * mapZoom;
+        int zoomedH = rawMazeH * mapZoom;
+        int canvasMazeAreaH = Mathf.Max(MIN_MAP_AREA_H, zoomedH + 2 * mapZoom + MARGIN_Y * 2);
+        mazeOffsetX = (canvasW - zoomedW) / 2;
+        mazeOffsetY = TOP_BAR_HEIGHT + (canvasMazeAreaH - zoomedH) / 2;
 
         InitFramebuffer(canvasW, TOP_BAR_HEIGHT + canvasMazeAreaH + BOT_BAR_HEIGHT);
 
@@ -1230,10 +1251,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         if (asyncHiddenBuild && mazeBuildRevealCellsOnMap)
         {
             // Maze outline frame around the finished map
-            FillRectFB(mazeOffsetX - 1, mazeOffsetY - 1, MazeData.MaxCol * TILE_STRIDE + 2, 1, 1);
-            FillRectFB(mazeOffsetX - 1, mazeOffsetY + MazeData.MaxRow * TILE_STRIDE, MazeData.MaxCol * TILE_STRIDE + 2, 1, 1);
-            FillRectFB(mazeOffsetX - 1, mazeOffsetY - 1, 1, MazeData.MaxRow * TILE_STRIDE + 2, 1);
-            FillRectFB(mazeOffsetX + MazeData.MaxCol * TILE_STRIDE, mazeOffsetY - 1, 1, MazeData.MaxRow * TILE_STRIDE + 2, 1);
+            DrawMazeOutlineFrame2D();
         }
 
         float markerOffsetY = Mathf.Max(0.55f, wallHeight * 0.65f);
@@ -1278,6 +1296,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             BuildWideCellFloorAndBreadcrumbs(mazeRoot.transform, r, c, AmazingMazeData.LAYER_WIDE_BASE, whiteFloorMaterial, blackBreadcrumbMaterial, true);
             if (architectureStyle == WallArchitectureStyle.CycladicRounded)
                 BuildCycladicCellWalls(r, c, wBaseOpen);
+            if (MazeData.IsCoveredTunnel(r, c))
+                BuildCoveredTunnelShell(r, c, wBaseOpen);
         }
 
         // 2. UPPER NARROW PLANE (y = upperFloorY)
@@ -2559,10 +2579,12 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         return (r, c);
     }
 
+    // True for any ground cell with the archway shell: non-Euclidean crossings and ordinary covered tunnels.
+    // Used by the flat wall builder to raise the corner posts into archway pillars.
     bool IsBridgeCell(int r, int c)
     {
         if (r < 1 || r > MazeData.MaxRow || c < 1 || c > MazeData.MaxCol) return false;
-        return (MazeData.GetSquare(r, c, AmazingMazeData.LAYER_WIDE_BRIDGE) & 0x0F) != 0;
+        return (MazeData.GetSquare(r, c, AmazingMazeData.LAYER_WIDE_BRIDGE) & 0x0F) != 0 || MazeData.IsCoveredTunnel(r, c);
     }
 
     bool IsNarrowBridgeCell(int r, int c)
@@ -2934,6 +2956,95 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             }
         }
         AdvanceBuildProgress(destroyProgressUnits - destroyUnitsGiven);
+    }
+
+    // An ordinary (Euclidean) covered tunnel: the same roof, lintels and pillars as a non-Euclidean crossing,
+    // so the two look alike from outside, but inside it is one plain room. Closed sides get a blind arch:
+    // a panel set a short way back inside the archway, above the normal low wall.
+    void BuildCoveredTunnelShell(int r, int c, int openMask)
+    {
+        Vector3 center = CellToWorldCenter(r, c, 0f);
+        GameObject root = new GameObject($"CoveredTunnelCell_{r}_{c}");
+        root.transform.SetParent(mazeRoot.transform, false);
+        root.transform.position = center;
+
+        float wt = wallThickness;
+        float halfWT = wt * 0.5f;
+        float innerSpan = cellSize - wt;
+        float half = (innerSpan + wt) * 0.5f;
+        float th = tunnelArchHeight;
+        float roofThick = 0.24f;
+        float doorH = th - roofThick;
+        float fullTunnelLen = innerSpan + 2f * wt;
+        float ew = blackEdgeOutlineWidth;
+
+        if (architectureStyle == WallArchitectureStyle.CycladicRounded)
+        {
+            for (int sx = -1; sx <= 1; sx += 2)
+            {
+                for (int sz = -1; sz <= 1; sz += 2)
+                {
+                    Vector3 pillarCenter = center + new Vector3(sx * half, th * 0.5f, sz * half);
+                    GameObject post = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    Destroy(post.GetComponent<Collider>());
+                    post.transform.SetParent(root.transform, false);
+                    post.transform.position = pillarCenter;
+                    Vector3 postScale = new Vector3(wt, th * 0.5f, wt);
+                    post.transform.localScale = postScale;
+                    NormalizeMeshUVsToWorldSpacePosition(post, PrimitiveType.Cylinder, pillarCenter, postScale);
+                    post.GetComponent<Renderer>().sharedMaterial = whiteWallMaterial;
+                }
+            }
+            BuildCycladicCrossVaultRoof(root.transform, center, th, innerSpan, fullTunnelLen);
+        }
+        else
+        {
+            float fullWidth = fullTunnelLen;
+            Vector3 roofCenter = center + new Vector3(0f, th - roofThick * 0.5f, 0f);
+            CreateWallBoxWithMaterial(root.transform, "SharedArchRoof", roofCenter, new Vector3(fullWidth, roofThick, fullWidth), whiteWallMaterial);
+
+            float rHalf = fullWidth * 0.5f;
+            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(0f, th, rHalf), new Vector3(fullWidth + ew, ew, ew), blackEdgeMaterial);
+            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(0f, th, -rHalf), new Vector3(fullWidth + ew, ew, ew), blackEdgeMaterial);
+            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(rHalf, th, 0f), new Vector3(ew, ew, fullWidth + ew), blackEdgeMaterial);
+            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(-rHalf, th, 0f), new Vector3(ew, ew, fullWidth + ew), blackEdgeMaterial);
+
+            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(0f, doorH, half + halfWT), new Vector3(innerSpan + ew, ew, ew), blackEdgeMaterial);
+            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(0f, doorH, -(half + halfWT)), new Vector3(innerSpan + ew, ew, ew), blackEdgeMaterial);
+            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(half + halfWT, doorH, 0f), new Vector3(ew, ew, innerSpan + ew), blackEdgeMaterial);
+            CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(-(half + halfWT), doorH, 0f), new Vector3(ew, ew, innerSpan + ew), blackEdgeMaterial);
+        }
+
+        // Blind arches on the closed sides
+        float recess = 0.18f;
+        float panelThick = 0.06f;
+        float panelDist = half - halfWT - recess - panelThick * 0.5f;
+        float panelW = innerSpan - 0.01f;
+        for (int dir = 0; dir < 4; dir++)
+        {
+            if ((openMask & (1 << dir)) != 0) continue;
+            Vector3 n;
+            switch (dir)
+            {
+                case AmazingMazeData.DIR_UP:    n = new Vector3(0f, 0f, 1f); break;
+                case AmazingMazeData.DIR_DOWN:  n = new Vector3(0f, 0f, -1f); break;
+                case AmazingMazeData.DIR_RIGHT: n = new Vector3(1f, 0f, 0f); break;
+                default:                        n = new Vector3(-1f, 0f, 0f); break;
+            }
+            bool alongX = n.z != 0f; // panel spans X when it faces north/south
+            Vector3 scale = alongX ? new Vector3(panelW, doorH, panelThick) : new Vector3(panelThick, doorH, panelW);
+            Vector3 panelCenter = center + n * panelDist + new Vector3(0f, doorH * 0.5f, 0f);
+            CreateWallBoxWithMaterial(root.transform, $"BlindArch_{dir}", panelCenter, scale, whiteWallMaterial);
+
+            // 1-bit outline around the recessed panel: two jambs and the head, on the face toward the doorway
+            Vector3 face = center + n * (panelDist + panelThick * 0.5f);
+            Vector3 side = alongX ? new Vector3(1f, 0f, 0f) : new Vector3(0f, 0f, 1f);
+            Vector3 jambScale = new Vector3(ew, doorH, ew);
+            CreateBlackEdgeBarWithMaterial(root.transform, face + side * (panelW * 0.5f) + new Vector3(0f, doorH * 0.5f, 0f), jambScale, blackEdgeMaterial);
+            CreateBlackEdgeBarWithMaterial(root.transform, face - side * (panelW * 0.5f) + new Vector3(0f, doorH * 0.5f, 0f), jambScale, blackEdgeMaterial);
+            Vector3 headScale = alongX ? new Vector3(panelW + ew, ew, ew) : new Vector3(ew, ew, panelW + ew);
+            CreateBlackEdgeBarWithMaterial(root.transform, face + new Vector3(0f, doorH, 0f), headScale, blackEdgeMaterial);
+        }
     }
 
     void BuildSimultaneousNonEuclideanBridgeCell(int r, int c, int baseOpenMask, int bridgeOpenMask, bool isNarrowPlane)
@@ -5469,8 +5580,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
      * ============================================================================ */
     void GetStatsModalRect(out int x0, out int y0, out int w, out int h)
     {
-        w = Mathf.Min(360, fbWidth - 24);
-        h = Mathf.Min(232, fbHeight - 24);
+        w = Mathf.Min(452, fbWidth - 24);
+        h = Mathf.Min(360, fbHeight - 24);
         x0 = (fbWidth - w) / 2;
         y0 = (fbHeight - h) / 2;
     }
@@ -5784,12 +5895,35 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     void SetPixelFB(int x, int y, byte val)
     {
+        if (mapSpaceDrawing && mapZoom > 1)
+        {
+            FillRectFB(x, y, 1, 1, val);
+            return;
+        }
         if (x >= 0 && x < fbWidth && y >= 0 && y < fbHeight)
             fbPixels[y * fbWidth + x] = val;
     }
 
+    void MapSpaceToFramebuffer(ref int x0, ref int y0, ref int w, ref int h)
+    {
+        x0 = mazeOffsetX + (x0 - mazeOffsetX) * mapZoom;
+        y0 = mazeOffsetY + (y0 - mazeOffsetY) * mapZoom;
+        w *= mapZoom;
+        h *= mapZoom;
+    }
+
+    // Runs maze drawing in 1x map space (scaled by mapZoom into the framebuffer).
+    void DrawInMapSpace(System.Action draw)
+    {
+        bool was = mapSpaceDrawing;
+        mapSpaceDrawing = true;
+        try { draw(); }
+        finally { mapSpaceDrawing = was; }
+    }
+
     void FillRectFB(int x0, int y0, int w, int h, byte val)
     {
+        if (mapSpaceDrawing && mapZoom > 1) MapSpaceToFramebuffer(ref x0, ref y0, ref w, ref h);
         for (int y = y0; y < y0 + h; y++)
         {
             if (y < 0 || y >= fbHeight) continue;
@@ -5804,6 +5938,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     void FillGrayRectFB(int x0, int y0, int w, int h)
     {
+        // The 50% gray stays a fine 1-pixel checkerboard at any zoom, like the Mac desktop pattern.
+        if (mapSpaceDrawing && mapZoom > 1) MapSpaceToFramebuffer(ref x0, ref y0, ref w, ref h);
         for (int y = y0; y < y0 + h; y++)
         {
             if (y < 0 || y >= fbHeight) continue;
@@ -5817,6 +5953,25 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     }
 
     void DrawSquare2D(int r, int c)
+    {
+        bool was = mapSpaceDrawing;
+        mapSpaceDrawing = true;
+        try { DrawSquare2DInMapSpace(r, c); }
+        finally { mapSpaceDrawing = was; }
+    }
+
+    void DrawMazeOutlineFrame2D()
+    {
+        DrawInMapSpace(() =>
+        {
+            FillRectFB(mazeOffsetX - 1, mazeOffsetY - 1, MazeData.MaxCol * TILE_STRIDE + 2, 1, 1);
+            FillRectFB(mazeOffsetX - 1, mazeOffsetY + MazeData.MaxRow * TILE_STRIDE, MazeData.MaxCol * TILE_STRIDE + 2, 1, 1);
+            FillRectFB(mazeOffsetX - 1, mazeOffsetY - 1, 1, MazeData.MaxRow * TILE_STRIDE + 2, 1);
+            FillRectFB(mazeOffsetX + MazeData.MaxCol * TILE_STRIDE, mazeOffsetY - 1, 1, MazeData.MaxRow * TILE_STRIDE + 2, 1);
+        });
+    }
+
+    void DrawSquare2DInMapSpace(int r, int c)
     {
         if (r < 1 || r > MazeData.MaxRow || c < 1 || c > MazeData.MaxCol) return;
         int ox = mazeOffsetX + (c - 1) * TILE_STRIDE;
@@ -6473,7 +6628,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         x0 = (which == 0) ? firstBoxX : firstBoxX + size + numberFieldW;
     }
 
-    // A scroll-bar arrow box: 1px frame, hollow arrow; filled (highlighted) while pointed at; dotted when it can't move further.
+    // A scroll-bar arrow box: 1px frame, hollow arrow; filled (highlighted) while pointed at. When it can't move
+    // further the box is left empty, the way an inactive 1984 Mac scroll bar shows no arrows.
     void DrawScrollArrowBoxFB(int x0, int y0, int size, bool pointsRight, bool highlighted, bool enabled)
     {
         FillRectFB(x0, y0, size, size, 0);
@@ -6481,6 +6637,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         FillRectFB(x0, y0 + size - 1, size, 1, 1);
         FillRectFB(x0, y0, 1, size, 1);
         FillRectFB(x0 + size - 1, y0, 1, size, 1);
+        if (!enabled) return;
 
         int rows = SCROLL_ARROW_UP_15X12.Length;      // 12: becomes the arrow's width
         int cols = SCROLL_ARROW_UP_15X12[0].Length;   // 15: becomes the arrow's height
@@ -6497,7 +6654,6 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                 bool inside = j >= first && j <= last;
                 bool on = highlighted ? inside : outline;
                 if (!on) continue;
-                if (!enabled && ((i + j) & 1) == 1) continue;
                 int px = pointsRight ? ax + (rows - 1 - i) : ax + i;
                 SetPixelFB(px, ay + j, 1);
             }
@@ -6769,37 +6925,64 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         FillRectFB(titleX - 8, my + 3, titleW + 16, titleH - 4, 0);
         DrawChicagoTextFB(titleX, my + (titleH - 14) / 2, title, 1);
 
-        // Table columns
-        int colLevelX = mx + 16;
-        int colSolvesRight = mx + 178;
-        int colBestRight = mx + 262;
-        int colAvgRight = mx + mw - 16;
-
-        int headerY = my + titleH + 10;
-        DrawChicagoTextFB(colLevelX, headerY, "Level", 1);
-        DrawChicagoTextFB(colSolvesRight - MeasureChicagoText("Solves"), headerY, "Solves", 1);
-        DrawChicagoTextFB(colBestRight - MeasureChicagoText("Best"), headerY, "Best", 1);
-        DrawChicagoTextFB(colAvgRight - MeasureChicagoText("Avg"), headerY, "Avg", 1);
-        FillRectFB(mx + 12, headerY + 17, mw - 24, 2, 1);
-
+        // All 24 levels in two side-by-side tables of 12 rows; the picked level's row is highlighted (inverted).
+        int levelCount = AmazingMazeData.LevelCount;
+        int rowsPerCol = (levelCount + 1) / 2;
+        const int rowH = 17;
+        int gutter = 14;
+        int colW = (mw - 24 - gutter) / 2;
+        int headerY = my + titleH + 8;
         int activeLvl = Mathf.Clamp(pendingSkillLevel, 0, LastLevelIndex);
+
         int totalSolves = 0;
         float totalTime = 0f;
         int totalTimed = 0;
         float overallBest = 0f;
 
-        // Totals cover every level; the table shows a window of rows around the picked level.
-        const int visibleRows = 5;
-        const int rowH = 20;
-        int firstRow = Mathf.Clamp(activeLvl - visibleRows / 2, 0, Mathf.Max(0, AmazingMazeData.LevelCount - visibleRows));
-        int labelMaxW = (colSolvesRight - 44) - (colLevelX - 4);
+        for (int half = 0; half < 2; half++)
+        {
+            int cx = mx + 12 + half * (colW + gutter);
+            int lvRight = cx + 24;
+            int solvesRight = cx + 82;
+            int bestRight = cx + 140;
+            int avgRight = cx + colW - 4;
+            DrawChicagoTextFB(lvRight - MeasureChicagoText("Lv"), headerY, "Lv", 1);
+            DrawChicagoTextFB(solvesRight - MeasureChicagoText("Solves"), headerY, "Solves", 1);
+            DrawChicagoTextFB(bestRight - MeasureChicagoText("Best"), headerY, "Best", 1);
+            DrawChicagoTextFB(avgRight - MeasureChicagoText("Avg"), headerY, "Avg", 1);
+            FillRectFB(cx, headerY + 16, colW, 2, 1);
 
-        for (int i = 0; i < AmazingMazeData.LevelCount; i++)
+            for (int k = 0; k < rowsPerCol; k++)
+            {
+                int i = half * rowsPerCol + k;
+                if (i >= levelCount) break;
+                int ry = headerY + 21 + k * rowH;
+                byte ink = 1;
+                if (i == activeLvl)
+                {
+                    FillRectFB(cx, ry - 1, colW, rowH - 1, 1);
+                    ink = 0;
+                }
+                string lStr = (i + 1).ToString();
+                string sStr = levelSolveCounts[i].ToString();
+                string bStr = FormatTimeMMSS(levelBestTimes[i]);
+                string aStr = FormatTimeMMSS(GetLevelAverageTime(i));
+                DrawChicagoTextFB(lvRight - MeasureChicagoText(lStr), ry, lStr, ink);
+                DrawChicagoTextFB(solvesRight - MeasureChicagoText(sStr), ry, sStr, ink);
+                DrawChicagoTextFB(bestRight - MeasureChicagoText(bStr), ry, bStr, ink);
+                DrawChicagoTextFB(avgRight - MeasureChicagoText(aStr), ry, aStr, ink);
+            }
+        }
+        if (levelCount > 1)
+        {
+            int divX = mx + 12 + colW + gutter / 2;
+            FillRectFB(divX, headerY, 1, 21 + rowsPerCol * rowH - 4, 1);
+        }
+
+        for (int i = 0; i < levelCount; i++)
         {
             int solves = levelSolveCounts[i];
             float best = levelBestTimes[i];
-            float avg = GetLevelAverageTime(i);
-
             totalSolves += solves;
             if (levelTimedSolves[i] > 0 && levelTotalTimes[i] > 0f)
             {
@@ -6813,35 +6996,15 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             }
             if (best > 0f && (overallBest <= 0f || best < overallBest))
                 overallBest = best;
-
-            if (i < firstRow || i >= firstRow + visibleRows) continue;
-            int ry = headerY + 24 + (i - firstRow) * rowH;
-
-            string lbl = ((i == activeLvl) ? ">" : " ") + "Lv." + (i + 1) + " " + AmazingMazeData.SKILL_CONFIGS[i].label;
-            while (lbl.Length > 6 && MeasureChicagoText(lbl) > labelMaxW)
-                lbl = lbl.Substring(0, lbl.Length - 1);
-            DrawChicagoTextFB(colLevelX - 4, ry, lbl, 1);
-
-            string sStr = solves.ToString();
-            string bStr = FormatTimeMMSS(best);
-            string aStr = FormatTimeMMSS(avg);
-            DrawChicagoTextFB(colSolvesRight - MeasureChicagoText(sStr), ry, sStr, 1);
-            DrawChicagoTextFB(colBestRight - MeasureChicagoText(bStr), ry, bStr, 1);
-            DrawChicagoTextFB(colAvgRight - MeasureChicagoText(aStr), ry, aStr, 1);
-
-            if (i < firstRow + visibleRows - 1) FillRectFB(mx + 14, ry + 16, mw - 28, 1, 1);
         }
 
-        int totalY = headerY + 24 + visibleRows * rowH + 4;
-        FillRectFB(mx + 12, totalY - 6, mw - 24, 2, 1);
+        int totalY = headerY + 21 + rowsPerCol * rowH + 6;
+        FillRectFB(mx + 12, totalY - 5, mw - 24, 2, 1);
         float overallAvg = (totalTimed > 0) ? (totalTime / totalTimed) : 0f;
-        DrawChicagoTextFB(colLevelX, totalY, "Total", 1);
-        string tsStr = totalSolves.ToString();
-        string tbStr = FormatTimeMMSS(overallBest);
-        string taStr = FormatTimeMMSS(overallAvg);
-        DrawChicagoTextFB(colSolvesRight - MeasureChicagoText(tsStr), totalY, tsStr, 1);
-        DrawChicagoTextFB(colBestRight - MeasureChicagoText(tbStr), totalY, tbStr, 1);
-        DrawChicagoTextFB(colAvgRight - MeasureChicagoText(taStr), totalY, taStr, 1);
+        string pickedName = "Lv." + (activeLvl + 1) + " " + AmazingMazeData.SKILL_CONFIGS[activeLvl].label;
+        string totalsText = string.Format("All levels: {0} solves   Best {1}   Avg {2}", totalSolves, FormatTimeMMSS(overallBest), FormatTimeMMSS(overallAvg));
+        DrawChicagoTextFB(mx + 14, totalY, totalsText, 1);
+        DrawChicagoTextFB(mx + 14, totalY + 16, pickedName, 1);
 
         // Footer Buttons
         GetWristButtonRect(8, out int b8x, out int b8y, out int b8w, out int b8h);
@@ -6868,10 +7031,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             for (int c = 1; c <= MazeData.MaxCol; c++)
                 DrawSquare2D(r, c);
 
-        FillRectFB(mazeOffsetX - 1, mazeOffsetY - 1, MazeData.MaxCol * TILE_STRIDE + 2, 1, 1);
-        FillRectFB(mazeOffsetX - 1, mazeOffsetY + MazeData.MaxRow * TILE_STRIDE, MazeData.MaxCol * TILE_STRIDE + 2, 1, 1);
-        FillRectFB(mazeOffsetX - 1, mazeOffsetY - 1, 1, MazeData.MaxRow * TILE_STRIDE + 2, 1);
-        FillRectFB(mazeOffsetX + MazeData.MaxCol * TILE_STRIDE, mazeOffsetY - 1, 1, MazeData.MaxRow * TILE_STRIDE + 2, 1);
+        DrawMazeOutlineFrame2D();
 
         DrawVictoryPenguinOverlay2D();
         DrawTopStatsBar2D();
@@ -6913,21 +7073,23 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             }
         }
 
-        if (activePlayerHeadOrBody != null && !isGeneratingMaze)
+        bool wedgeHidden = (mazeSolvedState && showVictoryPenguin) || showingStatsPage;
+        if (activePlayerHeadOrBody != null && !isGeneratingMaze && !wedgeHidden)
         {
             Vector3 wp = activePlayerHeadOrBody.position;
-            float exactMapX = mazeOffsetX + 7.5f + (wp.x / cellSize) * TILE_STRIDE;
-            float exactMapY = mazeOffsetY + 7.5f + (-wp.z / cellSize) * TILE_STRIDE;
+            float z = mapZoom;
+            float exactMapX = mazeOffsetX + (7.5f + (wp.x / cellSize) * TILE_STRIDE) * z;
+            float exactMapY = mazeOffsetY + (7.5f + (-wp.z / cellSize) * TILE_STRIDE) * z;
             Vector2 center = new Vector2(exactMapX, exactMapY);
 
             float rad = activePlayerHeadOrBody.eulerAngles.y * Mathf.Deg2Rad;
             Vector2 fwd = new Vector2(Mathf.Sin(rad), -Mathf.Cos(rad));
             Vector2 right = new Vector2(-fwd.y, fwd.x);
 
-            Vector2 tip       = center + fwd * 5.2f;
-            Vector2 leftWing  = center - fwd * 3.8f - right * 3.8f;
-            Vector2 rightWing = center - fwd * 3.8f + right * 3.8f;
-            Vector2 notch     = center - fwd * 1.5f;
+            Vector2 tip       = center + fwd * 5.2f * z;
+            Vector2 leftWing  = center - fwd * 3.8f * z - right * 3.8f * z;
+            Vector2 rightWing = center - fwd * 3.8f * z + right * 3.8f * z;
+            Vector2 notch     = center - fwd * 1.5f * z;
 
             int pr = MazeData.PlayerPos.r;
             int pc = MazeData.PlayerPos.c;
@@ -6935,10 +7097,11 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             Color32 fg   = cellOccupied ? white : black;
             Color32 halo = cellOccupied ? black : white;
 
-            int minX = Mathf.Max(0, Mathf.FloorToInt(exactMapX - 7));
-            int maxX = Mathf.Min(fbWidth - 1, Mathf.CeilToInt(exactMapX + 7));
-            int minY = Mathf.Max(TOP_BAR_HEIGHT, Mathf.FloorToInt(exactMapY - 7));
-            int maxY = Mathf.Min(fbHeight - BOT_BAR_HEIGHT - 1, Mathf.CeilToInt(exactMapY + 7));
+            int reach = Mathf.CeilToInt(7f * z);
+            int minX = Mathf.Max(0, Mathf.FloorToInt(exactMapX) - reach);
+            int maxX = Mathf.Min(fbWidth - 1, Mathf.CeilToInt(exactMapX) + reach);
+            int minY = Mathf.Max(TOP_BAR_HEIGHT, Mathf.FloorToInt(exactMapY) - reach);
+            int maxY = Mathf.Min(fbHeight - BOT_BAR_HEIGHT - 1, Mathf.CeilToInt(exactMapY) + reach);
 
             for (int py = minY; py <= maxY; py++)
             {

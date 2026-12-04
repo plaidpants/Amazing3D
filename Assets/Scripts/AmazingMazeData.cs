@@ -33,13 +33,16 @@ public class AmazingMazeData
         public int crossRamps;           // ...and climb at least this many ramps
         public int crossUpperTunnels;    // ...and pass at least this many upper-walkway tunnel cells
         public int loops;                // extra openings that make more than one route
+        public int normalTunnels;        // ordinary (Euclidean) covered 2-, 3- or 4-way tunnel cells on the ground
+        public int crossNormalTunnels;   // ...of which at least this many sit on the solution route
         public string label;             // short name shown on the wrist map
         public string intro;             // one-line note shown the first time this level is played (null = none)
     }
 
     static SkillConfig L(int rows, int cols, float walksPer100, int burst, float turn, float minMult, int loops,
                          float bridge = 0f, int span = 0, float upper = 0f, float ramp = 0f, float pressure = 0f, float fallback = 1f,
-                         int crossT = 0, int crossR = 0, int crossU = 0, string label = "", string intro = null)
+                         int crossT = 0, int crossR = 0, int crossU = 0, int normal = 0, int crossN = 0,
+                         string label = "", string intro = null)
     {
         return new SkillConfig
         {
@@ -51,6 +54,7 @@ public class AmazingMazeData
             bridgeChance = bridge, narrowBridgeChance = upper, maxBridgeSpan = span,
             rampChance = ramp, rampPressure = pressure, rampFallback = fallback,
             crossTunnels = crossT, crossRamps = crossR, crossUpperTunnels = crossU,
+            normalTunnels = normal, crossNormalTunnels = crossN,
             label = label, intro = intro
         };
     }
@@ -61,37 +65,38 @@ public class AmazingMazeData
         //  rows cols walks burst turn  minMult loops
         L( 5,  9, 10f, 999, 0.05f, 0.60f, 1, label: "First steps",
            intro: "Find your way from the dot to the square."),
-        L( 7, 11, 10f, 999, 0.05f, 0.60f, 2, label: "Bigger"),
-        L( 9, 13, 10f, 999, 0.05f, 0.60f, 2, label: "Bigger"),
-        L(11, 17, 10f, 999, 0.05f, 0.60f, 3, label: "Bigger"),
+        L( 7,  7, 10f, 999, 0.05f, 0.60f, 2, label: "Square"),
+        L( 7, 11, 12f, 999, 0.05f, 0.60f, 2, normal: 2, crossN: 1, label: "Covered tunnels",
+           intro: "New: covered tunnels. Some are crossroads."),
+        L( 9,  9, 14f, 999, 0.05f, 0.60f, 2, normal: 3, crossN: 1, label: "More covered"),
 
-        L( 9, 13, 25f, 22, 0.10f, 0.75f, 2, bridge: 0.25f, span: 1, crossT: 1, label: "First tunnels",
-           intro: "New: tunnels. Two paths cross inside without meeting."),
-        L(11, 17, 25f, 22, 0.10f, 0.75f, 2, bridge: 0.40f, span: 1, crossT: 1, label: "More tunnels"),
-        L(13, 21, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.50f, span: 2, crossT: 1, label: "Longer tunnels"),
-        L(15, 25, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.60f, span: 3, crossT: 1, label: "Longer tunnels"),
-        L(19, 31, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.65f, span: 3, crossT: 1, label: "Full size"),
+        L( 9, 13, 25f, 22, 0.10f, 0.75f, 2, bridge: 0.25f, span: 1, crossT: 1, normal: 2, label: "Strange tunnels",
+           intro: "New: some tunnels cross a path without meeting it."),
+        L(11, 11, 25f, 22, 0.10f, 0.75f, 2, bridge: 0.40f, span: 1, crossT: 1, normal: 2, label: "Square"),
+        L(11, 17, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.50f, span: 2, crossT: 1, normal: 2, label: "Longer tunnels"),
+        L(15, 15, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.60f, span: 3, crossT: 1, normal: 3, label: "Square"),
+        L(19, 31, 25f, 22, 0.10f, 0.75f, 1, bridge: 0.65f, span: 3, crossT: 1, normal: 3, label: "Full size"),
 
-        L(11, 17, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.30f, span: 3, ramp: 0.015f, pressure: 0.05f, fallback: 0.15f, crossR: 1, label: "Upper walkways",
+        L(11, 11, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.30f, span: 3, ramp: 0.015f, pressure: 0.05f, fallback: 0.15f, crossR: 1, normal: 2, label: "Upper walkways",
            intro: "New: upper walkways. Ramps climb straight up to them."),
-        L(13, 21, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.45f, span: 3, ramp: 0.025f, pressure: 0.10f, fallback: 0.25f, crossR: 1, label: "More ramps"),
-        L(15, 25, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.55f, span: 3, ramp: 0.04f, pressure: 0.15f, fallback: 0.40f, crossR: 1, label: "Bigger"),
-        L(17, 27, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.60f, span: 3, ramp: 0.06f, pressure: 0.22f, fallback: 0.55f, crossR: 1, label: "Bigger"),
+        L(13, 21, 40f, 18, 0.15f, 0.85f, 1, bridge: 0.45f, span: 3, ramp: 0.025f, pressure: 0.10f, fallback: 0.25f, crossR: 1, normal: 2, label: "More ramps"),
+        L(15, 15, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.55f, span: 3, ramp: 0.04f, pressure: 0.15f, fallback: 0.40f, crossR: 1, normal: 3, label: "Square"),
+        L(17, 27, 40f, 18, 0.15f, 0.85f, 0, bridge: 0.60f, span: 3, ramp: 0.06f, pressure: 0.22f, fallback: 0.55f, crossR: 1, normal: 3, label: "Bigger"),
 
-        L(13, 21, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.55f, span: 3, upper: 0.50f, ramp: 0.08f, pressure: 0.30f, fallback: 0.70f, crossU: 1, label: "Upper tunnels",
+        L(13, 13, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.55f, span: 3, upper: 0.50f, ramp: 0.08f, pressure: 0.30f, fallback: 0.70f, crossU: 1, normal: 2, label: "Upper tunnels",
            intro: "New: tunnels on the upper walkways too."),
-        L(15, 25, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.60f, span: 3, upper: 0.60f, ramp: 0.10f, pressure: 0.35f, fallback: 0.85f, crossU: 1, label: "More upper tunnels"),
-        L(17, 27, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.65f, span: 3, upper: 0.65f, ramp: 0.12f, pressure: 0.40f, crossU: 1, label: "Bigger"),
-        L(20, 32, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.70f, span: 3, upper: 0.70f, ramp: 0.16f, pressure: 0.45f, crossU: 1, label: "Full size"),
+        L(15, 25, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.60f, span: 3, upper: 0.60f, ramp: 0.10f, pressure: 0.35f, fallback: 0.85f, crossU: 1, normal: 3, label: "More upper tunnels"),
+        L(17, 17, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.65f, span: 3, upper: 0.65f, ramp: 0.12f, pressure: 0.40f, crossU: 1, normal: 3, label: "Square"),
+        L(20, 32, 53f, 14, 0.18f, 0.85f, 0, bridge: 0.70f, span: 3, upper: 0.70f, ramp: 0.16f, pressure: 0.45f, crossU: 1, normal: 3, label: "Full size"),
 
-        L(15, 25, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.70f, span: 3, upper: 0.70f, ramp: 0.16f, pressure: 0.45f, crossT: 1, crossR: 1, label: "Mixed"),
-        L(17, 27, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.72f, span: 3, upper: 0.72f, ramp: 0.16f, pressure: 0.45f, crossT: 1, crossR: 1, label: "Mixed"),
-        L(19, 31, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.78f, span: 3, upper: 0.78f, ramp: 0.18f, pressure: 0.45f, crossT: 1, crossR: 1, label: "Everything"),
+        L(15, 25, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.70f, span: 3, upper: 0.70f, ramp: 0.16f, pressure: 0.45f, crossT: 1, crossR: 1, normal: 3, label: "Mixed"),
+        L(19, 19, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.72f, span: 3, upper: 0.72f, ramp: 0.16f, pressure: 0.45f, crossT: 1, crossR: 1, normal: 3, label: "Square"),
+        L(19, 31, 65f, 14, 0.20f, 0.95f, 0, bridge: 0.78f, span: 3, upper: 0.78f, ramp: 0.18f, pressure: 0.45f, crossT: 1, crossR: 1, normal: 4, label: "Everything"),
 
-        L(20, 32, 81f, 14, 0.22f, 0.98f, 0, bridge: 0.82f, span: 3, upper: 0.82f, ramp: 0.20f, pressure: 0.45f, crossT: 2, crossR: 2, label: "Denser"),
-        L(20, 32, 81f, 14, 0.22f, 1.02f, 0, bridge: 0.86f, span: 3, upper: 0.86f, ramp: 0.21f, pressure: 0.45f, crossT: 2, crossR: 2, label: "Longer route"),
-        L(20, 32, 81f, 14, 0.22f, 1.02f, 0, bridge: 0.90f, span: 3, upper: 0.90f, ramp: 0.22f, pressure: 0.45f, crossT: 2, crossR: 2, label: "Denser"),
-        L(20, 32, 81.25f, 14, 0.18f, 1.05f, 0, bridge: 0.92f, span: 3, upper: 0.92f, ramp: 0.24f, pressure: 0.45f, crossT: 2, crossR: 2, label: "Hard"),
+        L(20, 32, 81f, 14, 0.22f, 0.98f, 0, bridge: 0.82f, span: 3, upper: 0.82f, ramp: 0.20f, pressure: 0.45f, crossT: 2, crossR: 2, normal: 4, label: "Denser"),
+        L(24, 24, 81f, 14, 0.22f, 1.02f, 0, bridge: 0.86f, span: 3, upper: 0.86f, ramp: 0.21f, pressure: 0.45f, crossT: 2, crossR: 2, normal: 4, label: "Big square"),
+        L(20, 32, 81f, 14, 0.22f, 1.02f, 0, bridge: 0.90f, span: 3, upper: 0.90f, ramp: 0.22f, pressure: 0.45f, crossT: 2, crossR: 2, normal: 4, label: "Denser"),
+        L(20, 32, 81.25f, 14, 0.18f, 1.05f, 0, bridge: 0.92f, span: 3, upper: 0.92f, ramp: 0.24f, pressure: 0.45f, crossT: 2, crossR: 2, normal: 4, label: "Hard"),
     };
 
     public static int LevelCount => SKILL_CONFIGS.Length;
@@ -175,6 +180,16 @@ public class AmazingMazeData
     {
         if (r < 1 || r > MaxRow || c < 1 || c > MaxCol) return false;
         return (GetSquare(r, c, layer) & 0x8F) == 0;
+    }
+
+    // Bit 6 of a ground (wide base) cell marks an ordinary covered tunnel: it is walked like any open cell,
+    // but the 3D builder puts the archway roof over it so it looks like a non-Euclidean crossing from outside.
+    public const int COVERED_TUNNEL_BIT = 6;
+
+    public bool IsCoveredTunnel(int r, int c)
+    {
+        if (r < 1 || r > MaxRow || c < 1 || c > MaxCol) return false;
+        return MemberOf(COVERED_TUNNEL_BIT, r, c, LAYER_WIDE_BASE);
     }
 
     public bool IsRamp(int r, int c)
@@ -637,6 +652,94 @@ public class AmazingMazeData
         {
             StartPos = seedNode;
             EndPos = allCarvedNodes[allCarvedNodes.Count - 1];
+        }
+
+        // Ordinary covered tunnels over plain ground cells (2-, 3- or 4-way, corners included).
+        // Crossroads are favoured because they are rare; some are placed on the route so the player meets them.
+        if (cfg.normalTunnels > 0)
+        {
+            int OpenCount(int m) => ((m >> 0) & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1);
+            bool Eligible(int r, int c) =>
+                r >= 1 && r <= MaxRow && c >= 1 && c <= MaxCol && !IsRamp(r, c) && !IsCoveredTunnel(r, c) &&
+                OpenCount(GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F) >= 2 &&
+                (GetSquare(r, c, LAYER_WIDE_BRIDGE) & 0x0F) == 0 &&
+                (GetSquare(r, c, LAYER_NARROW_BASE) & 0x0F) == 0 &&
+                (GetSquare(r, c, LAYER_NARROW_BRIDGE) & 0x0F) == 0;
+            bool Eligible1(int r, int c) =>
+                r >= 1 && r <= MaxRow && c >= 1 && c <= MaxCol && !IsRamp(r, c) && !IsCoveredTunnel(r, c) &&
+                (GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F) != 0 &&
+                (GetSquare(r, c, LAYER_WIDE_BRIDGE) & 0x0F) == 0 &&
+                (GetSquare(r, c, LAYER_NARROW_BASE) & 0x0F) == 0 &&
+                (GetSquare(r, c, LAYER_NARROW_BRIDGE) & 0x0F) == 0;
+            bool NextToCovered(int r, int c)
+            {
+                for (int d = 0; d < 4; d++) { var (nr, nc) = StepCoord(r, c, d); if (IsCoveredTunnel(nr, nc)) return true; }
+                return false;
+            }
+            void PlaceFrom(List<(int r, int c)> pool, int count)
+            {
+                int placed = 0;
+                while (placed < count && pool.Count > 0)
+                {
+                    // Weighted pick: 4-way x4, 3-way x2, 2-way x1
+                    int total = 0;
+                    foreach (var p in pool) total += 1 << (OpenCount(GetSquare(p.r, p.c, LAYER_WIDE_BASE) & 0x0F) - 2);
+                    int pick = rng.Next(total), idx = 0;
+                    for (; idx < pool.Count; idx++)
+                    {
+                        pick -= 1 << (OpenCount(GetSquare(pool[idx].r, pool[idx].c, LAYER_WIDE_BASE) & 0x0F) - 2);
+                        if (pick < 0) break;
+                    }
+                    var cell = pool[Mathf.Min(idx, pool.Count - 1)];
+                    pool.RemoveAt(Mathf.Min(idx, pool.Count - 1));
+                    if (!Eligible(cell.r, cell.c) || NextToCovered(cell.r, cell.c)) continue;
+                    MarkSquare(cell.r, cell.c, LAYER_WIDE_BASE, COVERED_TUNNEL_BIT);
+                    placed++;
+                }
+            }
+
+            // Tree mazes almost never have 4-way junctions, so make one covered crossroads by opening
+            // the missing side of a 3-way junction onto a plain ground neighbour (never Start or End).
+            if (cfg.normalTunnels >= 2)
+            {
+                var threeWays = new List<(int r, int c, int d)>();
+                for (int r = 1; r <= MaxRow; r++)
+                    for (int c = 1; c <= MaxCol; c++)
+                    {
+                        if (!Eligible(r, c)) continue;
+                        int m = GetSquare(r, c, LAYER_WIDE_BASE) & 0x0F;
+                        if (OpenCount(m) != 3) continue;
+                        int d = 0; while ((m & (1 << d)) != 0) d++;
+                        var (nr, nc) = StepCoord(r, c, d);
+                        if (!Eligible1(nr, nc)) continue;
+                        if ((nr == StartPos.r && nc == StartPos.c) || (nr == EndPos.r && nc == EndPos.c)) continue;
+                        threeWays.Add((r, c, d));
+                    }
+                if (threeWays.Count > 0)
+                {
+                    var t = threeWays[rng.Next(threeWays.Count)];
+                    var (nr, nc) = StepCoord(t.r, t.c, t.d);
+                    MarkSquare(t.r, t.c, LAYER_WIDE_BASE, t.d);
+                    MarkSquare(nr, nc, LAYER_WIDE_BASE, DirOpp(t.d));
+                    MarkSquare(t.r, t.c, LAYER_WIDE_BASE, COVERED_TUNNEL_BIT);
+                }
+            }
+
+            var routePool = new List<(int r, int c)>();
+            foreach (var n in FindShortestPath(StartPos, EndPos))
+                if (n.layer == LAYER_WIDE_BASE && Eligible(n.r, n.c) && !routePool.Contains((n.r, n.c)))
+                    routePool.Add((n.r, n.c));
+            PlaceFrom(routePool, Mathf.Min(cfg.crossNormalTunnels, cfg.normalTunnels));
+
+            var allPool = new List<(int r, int c)>();
+            for (int r = 1; r <= MaxRow; r++)
+                for (int c = 1; c <= MaxCol; c++)
+                    if (Eligible(r, c)) allPool.Add((r, c));
+            int already = 0;
+            for (int r = 1; r <= MaxRow; r++)
+                for (int c = 1; c <= MaxCol; c++)
+                    if (IsCoveredTunnel(r, c)) already++;
+            PlaceFrom(allPool, cfg.normalTunnels - already);
         }
 
         PlayerPos = StartPos;
