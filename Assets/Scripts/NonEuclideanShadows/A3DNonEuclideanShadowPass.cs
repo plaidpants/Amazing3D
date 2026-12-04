@@ -99,6 +99,7 @@ public class A3DNonEuclideanShadowPass : MonoBehaviour
     bool supported = true;
     float lastRange = 1f;
     bool warnedNoCasters, warnedNoSun;
+    int lastActiveCasterCount = -1;
 
     // ---------------------------------------------------------------- public API
 
@@ -219,7 +220,7 @@ public class A3DNonEuclideanShadowPass : MonoBehaviour
 
     void LateUpdate()
     {
-        if (!supported || !hasBounds)
+        if (!supported || casters.Count == 0)
         {
             if (supported && !warnedNoCasters) { warnedNoCasters = true; Debug.LogWarning("[A3DShadows] No shadow casters registered yet; shadows off."); }
             Shader.SetGlobalVector(ID_Params, Vector4.zero);
@@ -236,6 +237,18 @@ public class A3DNonEuclideanShadowPass : MonoBehaviour
 
         if (Quaternion.Angle(l.transform.rotation, lastSunRot) > 0.01f) dirty = true;
 
+        // Casters that move (the maze rising after a background build) or switch on/off
+        // (a hidden maze root being activated) invalidate the map and the cached bounds.
+        int activeCount = 0;
+        for (int i = 0; i < casters.Count; i++)
+        {
+            Renderer r = casters[i].renderer;
+            if (r == null) continue;
+            if (r.transform.hasChanged) { dirty = true; r.transform.hasChanged = false; }
+            if (r.enabled && r.gameObject.activeInHierarchy) activeCount++;
+        }
+        if (activeCount != lastActiveCasterCount) { dirty = true; lastActiveCasterCount = activeCount; }
+
         bool follow = followTarget != null && coverageRadius > 0f;
         if (follow)
         {
@@ -244,7 +257,11 @@ public class A3DNonEuclideanShadowPass : MonoBehaviour
             if (d.magnitude > coverageRadius * recenterFraction) dirty = true;
         }
 
-        if (dirty) Render(l, follow);
+        if (dirty && !Render(l, follow))
+        {
+            Shader.SetGlobalVector(ID_Params, Vector4.zero);
+            return;
+        }
 
         // Cheap per-frame so inspector tweaks to strength / bias apply live.
         Shader.SetGlobalVector(ID_Params, new Vector4(strength, depthBias / lastRange, normalBias, Mathf.Max(edgeFade, 1e-4f)));
@@ -253,8 +270,21 @@ public class A3DNonEuclideanShadowPass : MonoBehaviour
 
     // ---------------------------------------------------------------- the pass
 
-    void Render(Light l, bool follow)
+    // Returns false (and stays dirty) when no caster is active yet.
+    bool Render(Light l, bool follow)
     {
+        // Bounds from the casters as they are now, not as they were when registered
+        // (a background-built maze is registered while hidden and lowered).
+        hasBounds = false;
+        for (int i = 0; i < casters.Count; i++)
+        {
+            Renderer r = casters[i].renderer;
+            if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+            if (hasBounds) casterBounds.Encapsulate(r.bounds);
+            else { casterBounds = r.bounds; hasBounds = true; }
+        }
+        if (!hasBounds) return false;
+
         dirty = false;
         lastSunRot = l.transform.rotation;
 
@@ -372,5 +402,6 @@ public class A3DNonEuclideanShadowPass : MonoBehaviour
         if (verboseLogging)
             Debug.Log($"[A3DShadows] Rendered {res}x{res} map: {drawn} casters, sun '{l.name}' fwd {fwd}, box half-size {halfSize:0.0} m, depth range {range:0.0} m.");
         lastRange = range;
+        return true;
     }
 }

@@ -923,6 +923,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         yield return AnimateMazeRootVerticalScale(mazeRoot, 0.02f, 1f, 0.85f);
         mazeRoot.transform.localScale = Vector3.one;
         Physics.SyncTransforms();
+        if (nonEuclideanShadowPass != null) nonEuclideanShadowPass.MarkDirty(); // maze is now at full height: re-render the shadow map
 
         ResetMazeTimerAndSolution();
         DisableTeleportAndLocomotionDuringBuild(false);
