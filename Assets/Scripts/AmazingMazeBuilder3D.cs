@@ -3016,6 +3016,12 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(-rHalf, th, 0f), new Vector3(ew, ew, fullWidth + ew), blackEdgeMaterial);
 
             // Lintel lines only over the open sides; a closed side is one flat face from the ground to the roof.
+            // An open side into a crossing next door continues under that roof as one ceiling: no line there either.
+            for (int d = 0; d < 4; d++)
+            {
+                var (nr, nc) = AmazingMazeData.StepCoord(r, c, d);
+                if (IsBridgeCell(nr, nc)) openMask &= ~(1 << d);
+            }
             if ((openMask & (1 << AmazingMazeData.DIR_UP)) != 0)
                 CreateBlackEdgeBarWithMaterial(root.transform, center + new Vector3(0f, doorH, half + halfWT), new Vector3(innerSpan + ew, ew, ew), blackEdgeMaterial);
             if ((openMask & (1 << AmazingMazeData.DIR_DOWN)) != 0)
@@ -3157,11 +3163,17 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(rHalf, th, 0f), new Vector3(ew, ew, fullWidth + ew), blackEdgeMaterial);
             CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(-rHalf, th, 0f), new Vector3(ew, ew, fullWidth + ew), blackEdgeMaterial);
 
-            // Outer bottom lintel bars above the 4 doorway openings
-            CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(0f, doorH, half + halfWT), new Vector3(innerSpan + ew, ew, ew), blackEdgeMaterial);
-            CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(0f, doorH, -(half + halfWT)), new Vector3(innerSpan + ew, ew, ew), blackEdgeMaterial);
-            CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(half + halfWT, doorH, 0f), new Vector3(ew, ew, innerSpan + ew), blackEdgeMaterial);
-            CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(-(half + halfWT), doorH, 0f), new Vector3(ew, ew, innerSpan + ew), blackEdgeMaterial);
+            // Outer bottom lintel bars above the 4 doorway openings. Where an ordinary covered tunnel sits next door
+            // the two roofs run on as one ceiling, so that side has no lintel line.
+            bool CoveredNext(int dir) { var (nr, nc) = AmazingMazeData.StepCoord(r, c, dir); return !isNarrowPlane && MazeData.IsCoveredTunnel(nr, nc); }
+            if (!CoveredNext(AmazingMazeData.DIR_UP))
+                CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(0f, doorH, half + halfWT), new Vector3(innerSpan + ew, ew, ew), blackEdgeMaterial);
+            if (!CoveredNext(AmazingMazeData.DIR_DOWN))
+                CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(0f, doorH, -(half + halfWT)), new Vector3(innerSpan + ew, ew, ew), blackEdgeMaterial);
+            if (!CoveredNext(AmazingMazeData.DIR_RIGHT))
+                CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(half + halfWT, doorH, 0f), new Vector3(ew, ew, innerSpan + ew), blackEdgeMaterial);
+            if (!CoveredNext(AmazingMazeData.DIR_LEFT))
+                CreateBlackEdgeBarWithMaterial(bridgeRoot.transform, center + new Vector3(-(half + halfWT), doorH, 0f), new Vector3(ew, ew, innerSpan + ew), blackEdgeMaterial);
 
             if (isNarrowPlane)
             {
