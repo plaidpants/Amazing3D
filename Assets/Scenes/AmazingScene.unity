@@ -180,12 +180,17 @@ MonoBehaviour:
   dither3DTexture: {fileID: 0}
   ditherRampTexture: {fileID: 0}
   dotScale: 5.5
-  dotSizeVariability: 0
+  dotSizeVariability: 1
   dotContrast: 1.2
   lightExposure: 1.15
   lightOffset: 0
   inverseDots: 1
   quantizeLayers: 1
+  enableShadows: 1
+  shadowType: 1
+  enableNonEuclideanShadows: 1
+  nonEuclideanShadowRadius: 24
+  nonEuclideanShadowResolution: 1024
   showDesktopHudMap: 1
   hudMapScale: 1
   whiteWallMaterial: {fileID: 0}

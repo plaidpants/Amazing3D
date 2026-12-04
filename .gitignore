@@ -112,3 +112,9 @@ InitTestScene*.unity*
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# Local scratch from shadow / start-sphere work (backups, headset logs, helper script)
+/ShadowBackup_*/
+/Backups_StartSphereFix/
+/QuestLogs/
+/CaptureQuestLog.bat

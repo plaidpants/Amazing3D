@@ -32,6 +32,10 @@ Shader "Dither 3D/Opaque"
         _SizeVariability ("Dot Size Variability", Range(0,1)) = 0
         _Contrast ("Dot Contrast", Range(0,2)) = 1
         _StretchSmoothness ("Stretch Smoothness", Range(0,2)) = 1
+
+        [Header(Amazing3D NonEuclidean Shadows)]
+        // One-hot: (1,0,0) NS tunnel interior, (0,1,0) EW tunnel interior, (0,0,1) everything else.
+        _A3DShadowChannel ("Shadow Channel", Vector) = (0,0,1,0)
     }
     SubShader
     {
@@ -45,7 +49,7 @@ Shader "Dither 3D/Opaque"
         }
 
         CGPROGRAM
-        #pragma surface surf Standard vertex:vert finalcolor:mycolor
+        #pragma surface surf StandardA3D vertex:vert finalcolor:mycolor
 
         #pragma target 3.5
         #pragma multi_compile_fog
@@ -56,6 +60,24 @@ Shader "Dither 3D/Opaque"
         #pragma multi_compile __ DEBUG_FRACTAL
 
         #include "Dither3DInclude.cginc"
+        #include "UnityPBSLighting.cginc"
+        #include "Assets/Scripts/NonEuclideanShadows/A3DNonEuclideanShadows.cginc"
+
+        // Amazing3D: Standard lighting, but the main directional light (ForwardBase only)
+        // is attenuated by our custom non-Euclidean shadow map instead of Unity's.
+        inline half4 LightingStandardA3D(SurfaceOutputStandard s, float3 viewDir, UnityGI gi)
+        {
+            return LightingStandard(s, viewDir, gi);
+        }
+
+        inline void LightingStandardA3D_GI(SurfaceOutputStandard s, UnityGIInput data, inout UnityGI gi)
+        {
+            LightingStandard_GI(s, data, gi);
+            half a3dShadow = A3D_SampleShadow(data.worldPos, s.Normal);
+            gi.light.color *= a3dShadow;
+            // Bright sky ambient alone can saturate the 1-bit dither, hiding the shadow; optionally darken ambient too.
+            gi.indirect.diffuse *= lerp(1.0, a3dShadow, _A3DShadowParams2.x);
+        }
 
         sampler2D _MainTex;
         sampler2D _BumpMap;

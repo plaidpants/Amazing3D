@@ -65,6 +65,23 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     public bool inverseDots = true;
     public bool quantizeLayers = true;
 
+    [Header("Shadows")]
+    [Tooltip("Directional lights cast real-time shadows. Bridge tunnel interiors never cast; shared roof and pillars do.")]
+    public bool enableShadows = true;
+    [Tooltip("Hard is cheapest and suits the 1-bit look; Soft costs more on Quest.")]
+    public LightShadows shadowType = LightShadows.Hard;
+
+    [Header("Non-Euclidean Shadows (custom 3-channel directional pass)")]
+    [Tooltip("Custom sun shadows that respect the bridge/underpass tunnels: each tunnel interior is shadowed by its own walls only. When on, this replaces Unity's shadows above (they are switched off so nothing is shadowed twice).")]
+    public bool enableNonEuclideanShadows = true;
+    [Tooltip("Half-size in metres of the shadow box that follows the player. <= 0 fits the whole maze in one map.")]
+    public float nonEuclideanShadowRadius = 24f;
+    [Tooltip("Shadow map resolution (ARGBHalf). 1024 = 8 MB, 2048 = 32 MB.")]
+    public int nonEuclideanShadowResolution = 1024;
+
+    // Unity's built-in shadows are only used when the custom pass is off.
+    bool UseUnityShadows => enableShadows && !enableNonEuclideanShadows;
+
     [Header("2D Map Display Settings")]
     public bool showDesktopHudMap = true;
     [Range(0.5f, 2.0f)] public float hudMapScale = 1.0f;
@@ -110,6 +127,9 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         public Material cellWallNS, cellFloorNS, cellCrumbNS, cellEdgeNS;
         public Material cellWallEW, cellFloorEW, cellCrumbEW, cellEdgeEW;
     }
+    private A3DNonEuclideanShadowPass nonEuclideanShadowPass;
+    private readonly List<Renderer> combinedMazeRenderers = new List<Renderer>();
+
     private Dictionary<(int r, int c, int planeBaseLayer), BridgeCellInstance> bridgeCells = new Dictionary<(int r, int c, int planeBaseLayer), BridgeCellInstance>();
     private List<BridgeCellInstance> sortedBridgeList = new List<BridgeCellInstance>();
 
@@ -424,6 +444,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         IgnoreStairFloorCollisionsForPlayer();
         ApplyMoveSpeedToXR();
         ConfigureCameraAndGlobalDither();
+        RegisterNonEuclideanShadowCasters(); // again, now that the player head exists to follow
         UpdateNonEuclideanTunnelState();
         UpdateBreadcrumbsAnd2DMap();
     }
@@ -1003,6 +1024,12 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     static void SetStencilAndQueueIfChanged(Material m, int stencilComp, int queue)
     {
         if (m == null) return;
+        // The ShadowCaster pass also draws the camera depth texture used for screen-space shadows,
+        // and it ignores stencil. A tunnel set to Never (1) must not leave its walls in that depth,
+        // or it blocks the view out of the active tunnel and shadows everything past the doorway.
+        bool wantDepth = stencilComp != 1;
+        if (m.GetShaderPassEnabled("ShadowCaster") != wantDepth)
+            m.SetShaderPassEnabled("ShadowCaster", wantDepth);
         if (m.GetInt("_StencilComp") != stencilComp)
             m.SetInt("_StencilComp", stencilComp);
         if (m.renderQueue != queue)
@@ -1914,7 +1941,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
         foreach (Light l in FindObjectsOfType<Light>())
         {
-            l.shadows = LightShadows.None;
+            // Only directional lights cast: point/spot shadows are too costly on Quest.
+            l.shadows = (UseUnityShadows && l.type == LightType.Directional) ? shadowType : LightShadows.None;
             l.color = Color.white;
         }
 
@@ -2007,7 +2035,11 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         // Ensure upper narrow walkway (including its 0.12m floor slab thickness) always sits cleanly above lower archway roofs and edge bars
         upperFloorY = Mathf.Max(upperFloorY, tunnelArchHeight + 0.25f);
         lastBuiltStyle = architectureStyle;
-        if (mazeRoot != null) Destroy(mazeRoot);
+        if (mazeRoot != null)
+        {
+            mazeRoot.SetActive(false); // remove old colliders from physics immediately; Destroy() is deferred to end of frame
+            Destroy(mazeRoot);
+        }
         mazeRoot = new GameObject("MazeGeometryRoot");
         breadcrumbMeshes.Clear();
         rampBreadcrumbMeshes.Clear();
@@ -2088,11 +2120,165 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         endMarkerRenderer   = SpawnMarkerPrimitive(PrimitiveType.Cube, MazeData.EndPos.r, MazeData.EndPos.c, endY, "GoalCube_Marker");
 
         CombineStaticMazeMeshes();
+        ApplyBridgeInteriorShadowFlags();
         RegisterSingleCombinedTeleportationArea();
+        RegisterNonEuclideanShadowCasters();
+    }
+
+    /* ============================================================================
+     * NON-EUCLIDEAN SHADOWS: register casters with the 3-channel light-view pass
+     *   Shared (all channels): combined walls / floors / roofs / pillars / edges / checker blocks
+     *   NS channel only (R):   each bridge cell's north-south tunnel walls + edge bars
+     *   EW channel only (G):   each bridge cell's east-west tunnel walls + edge bars
+     * Receivers: NS interior materials read R, EW interior materials read G, everything else B.
+     * Tunnel floor quads and breadcrumbs are flat and sit on the shared floor slab, so they
+     * only receive (casting them would just add acne).
+     * ============================================================================ */
+    void RegisterNonEuclideanShadowCasters()
+    {
+        if (!enableNonEuclideanShadows)
+        {
+            if (nonEuclideanShadowPass != null) nonEuclideanShadowPass.enabled = false;
+            return;
+        }
+
+        if (nonEuclideanShadowPass == null)
+        {
+            nonEuclideanShadowPass = GetComponent<A3DNonEuclideanShadowPass>();
+            if (nonEuclideanShadowPass == null) nonEuclideanShadowPass = gameObject.AddComponent<A3DNonEuclideanShadowPass>();
+        }
+        nonEuclideanShadowPass.enabled = true;
+        nonEuclideanShadowPass.followTarget = activePlayerHeadOrBody;
+        nonEuclideanShadowPass.coverageRadius = nonEuclideanShadowRadius;
+        nonEuclideanShadowPass.resolution = nonEuclideanShadowResolution;
+        nonEuclideanShadowPass.ClearCasters();
+
+        foreach (Renderer r in combinedMazeRenderers)
+            nonEuclideanShadowPass.AddCaster(r, A3DNonEuclideanShadowPass.CastChannel.Shared);
+
+        BuildDoorwayShadowChannelMap();
+
+        if (bridgeCells.Count == 0 || mazeRoot == null) return;
+
+        var interiorChannel = new Dictionary<Material, A3DNonEuclideanShadowPass.CastChannel>();
+        foreach (BridgeCellInstance br in bridgeCells.Values)
+        {
+            if (br.cellWallNS != null) interiorChannel[br.cellWallNS] = A3DNonEuclideanShadowPass.CastChannel.NorthSouth;
+            if (br.cellEdgeNS != null) interiorChannel[br.cellEdgeNS] = A3DNonEuclideanShadowPass.CastChannel.NorthSouth;
+            if (br.cellWallEW != null) interiorChannel[br.cellWallEW] = A3DNonEuclideanShadowPass.CastChannel.EastWest;
+            if (br.cellEdgeEW != null) interiorChannel[br.cellEdgeEW] = A3DNonEuclideanShadowPass.CastChannel.EastWest;
+        }
+
+        foreach (MeshRenderer mr in mazeRoot.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            Material m = mr.sharedMaterial;
+            if (m != null && interiorChannel.TryGetValue(m, out var ch))
+                nonEuclideanShadowPass.AddCaster(mr, ch);
+        }
+    }
+
+    // Ground and walls just past a bridge doorway belong to that doorway's tunnel space, so the
+    // neighbouring cell's shared receivers read the tunnel's channel: north/south neighbours read NS,
+    // east/west neighbours read EW. One texel per maze cell; R = lower (wide) plane, G = upper (narrow) plane.
+    // GUESS: only the directly adjacent cell is marked (not further along the corridor), diagonal cells stay
+    // shared, neighbours that are themselves bridges stay shared, and a cell claimed by two bridges with
+    // different channels falls back to shared.
+    void BuildDoorwayShadowChannelMap()
+    {
+        if (bridgeCells.Count == 0 || MazeData == null)
+        {
+            nonEuclideanShadowPass.SetCellChannelMap(null, Vector4.zero, 0f);
+            return;
+        }
+
+        int w = MazeData.MaxCol + 2;   // texel x = c, 0..MaxCol+1
+        int h = MazeData.MaxRow + 2;   // texel y = r, 0..MaxRow+1
+        Color32[] px = new Color32[w * h];
+        bool[] conflict = new bool[w * h * 2];
+
+        void Mark(int r, int c, int plane, byte code, int planeBaseLayer)
+        {
+            if (r < 0 || r >= h || c < 0 || c >= w) return;
+            if (bridgeCells.ContainsKey((r, c, planeBaseLayer))) return;
+            int i = r * w + c;
+            if (conflict[i * 2 + plane]) return;
+            byte cur = plane == 0 ? px[i].r : px[i].g;
+            if (cur != A3DNonEuclideanShadowPass.CellShared && cur != code)
+            {
+                conflict[i * 2 + plane] = true;
+                code = A3DNonEuclideanShadowPass.CellShared;
+            }
+            if (plane == 0) px[i].r = code; else px[i].g = code;
+        }
+
+        foreach (BridgeCellInstance br in bridgeCells.Values)
+        {
+            int plane = (br.planeBaseLayer == AmazingMazeData.LAYER_NARROW_BASE) ? 1 : 0;
+            int open = (MazeData.GetSquare(br.r, br.c, br.nsSubLayer) | MazeData.GetSquare(br.r, br.c, br.ewSubLayer)) & 0x0F;
+            byte ns = A3DNonEuclideanShadowPass.CellNS, ew = A3DNonEuclideanShadowPass.CellEW;
+            if ((open & (1 << AmazingMazeData.DIR_UP)) != 0)    Mark(br.r - 1, br.c, plane, ns, br.planeBaseLayer); // north = +z
+            if ((open & (1 << AmazingMazeData.DIR_DOWN)) != 0)  Mark(br.r + 1, br.c, plane, ns, br.planeBaseLayer);
+            if ((open & (1 << AmazingMazeData.DIR_LEFT)) != 0)  Mark(br.r, br.c - 1, plane, ew, br.planeBaseLayer); // west = -x
+            if ((open & (1 << AmazingMazeData.DIR_RIGHT)) != 0) Mark(br.r, br.c + 1, plane, ew, br.planeBaseLayer);
+        }
+
+        Texture2D map = new Texture2D(w, h, TextureFormat.RGBA32, false, true)
+        {
+            name = "A3D_DoorwayShadowChannelMap",
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        map.SetPixels32(px);
+        map.Apply(false, true);
+
+        // Cell (r, c) is centred at x = (c - 1) * cellSize, z = -(r - 1) * cellSize (see CellToWorldCenter).
+        // u = (c + 0.5) / w with c = x / cellSize + 1;  v = (r + 0.5) / h with r = -z / cellSize + 1.
+        Vector4 st = new Vector4(1f / (cellSize * w), -1f / (cellSize * h), 1.5f / w, 1.5f / h);
+
+        // Split between the lower plane (its bridge roofs top out at tunnelArchHeight) and the upper plane floor.
+        float planeSplitY = (tunnelArchHeight + upperFloorY) * 0.5f;
+        nonEuclideanShadowPass.SetCellChannelMap(map, st, planeSplitY);
+    }
+
+    static void SetBridgeReceiverChannels(Vector4 channel, params Material[] mats)
+    {
+        foreach (Material m in mats)
+            A3DNonEuclideanShadowPass.SetReceiverChannel(m, channel);
+    }
+
+    // Bridge tunnel interiors are only "real" through their stencil portal, but the shadow map
+    // ignores stencil, so both overlapping interiors (NS and EW) would cast into it at once.
+    // They must never cast. They still receive, so they pick up the shared roof's shadow.
+    // The shared roof, pillars and approach arms use the ordinary maze materials and keep casting.
+    void ApplyBridgeInteriorShadowFlags()
+    {
+        if (mazeRoot == null) return;
+
+        HashSet<Material> interiorMats = new HashSet<Material>();
+        foreach (BridgeCellInstance br in bridgeCells.Values)
+        {
+            Material[] mats = { br.cellPortalNS, br.cellPortalEW,
+                                br.cellWallNS, br.cellFloorNS, br.cellCrumbNS, br.cellEdgeNS,
+                                br.cellWallEW, br.cellFloorEW, br.cellCrumbEW, br.cellEdgeEW };
+            foreach (Material m in mats)
+                if (m != null) interiorMats.Add(m);
+        }
+
+        foreach (MeshRenderer mr in mazeRoot.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            if (mr == null) continue;
+            Material m = mr.sharedMaterial;
+            if (m != null && interiorMats.Contains(m))
+            {
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = UseUnityShadows;
+            }
+        }
     }
 
     void CombineStaticMazeMeshes()
     {
+        combinedMazeRenderers.Clear();
         if (mazeRoot == null) return;
 
         // Collect all dynamic breadcrumb GameObjects so they are excluded from static mesh combining
@@ -2195,8 +2381,9 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
             MeshRenderer cmr = combinedObj.AddComponent<MeshRenderer>();
             cmr.sharedMaterial = mat;
-            cmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            cmr.receiveShadows = false;
+            cmr.shadowCastingMode = UseUnityShadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+            cmr.receiveShadows = UseUnityShadows;
+            combinedMazeRenderers.Add(cmr); // shared-channel caster for the custom non-Euclidean shadow pass
         }
 
         for (int i = 0; i < visualOnlyToDestroy.Count; i++)
@@ -2277,6 +2464,10 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         };
         brInfo.cellPortalNS.SetInt("_StencilRef", nsStencilRef);
         brInfo.cellPortalEW.SetInt("_StencilRef", ewStencilRef);
+
+        // Non-Euclidean shadows: each tunnel interior samples shared geometry + its own walls only.
+        SetBridgeReceiverChannels(A3DNonEuclideanShadowPass.ReceiveNS, brInfo.cellWallNS, brInfo.cellFloorNS, brInfo.cellCrumbNS, brInfo.cellEdgeNS);
+        SetBridgeReceiverChannels(A3DNonEuclideanShadowPass.ReceiveEW, brInfo.cellWallEW, brInfo.cellFloorEW, brInfo.cellCrumbEW, brInfo.cellEdgeEW);
 
         bridgeCells[(r, c, planeBaseLayer)] = brInfo;
 
@@ -3738,7 +3929,9 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     {
         GameObject marker = GameObject.CreatePrimitive(type);
         marker.name = name;
-        Destroy(marker.GetComponent<Collider>());
+        // Disable first: Destroy() is deferred to end of frame, and the player spawns inside the start sphere in that same frame.
+        Collider markerCol = marker.GetComponent<Collider>();
+        if (markerCol != null) { markerCol.enabled = false; Destroy(markerCol); }
         marker.transform.SetParent(mazeRoot.transform, false);
         Vector3 worldPos = CellToWorldCenter(r, c, yHeight);
         marker.transform.position = worldPos;
@@ -3799,7 +3992,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         CacheXRLocomotionAndTeleportComponents();
 
         float startY = GetLayerBaseFloorY(MazeData.StartPos.layer);
-        xrRigRoot.position = CellToWorldCenter(MazeData.StartPos.r, MazeData.StartPos.c, startY + 0.02f);
+        SetXRRigPositionAndSync(CellToWorldCenter(MazeData.StartPos.r, MazeData.StartPos.c, startY + 0.02f));
 
         byte startMask = MazeData.GetSquare(MazeData.StartPos.r, MazeData.StartPos.c, MazeData.StartPos.layer);
         float startYaw = 0f;
@@ -5751,6 +5944,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         else if ((startMask & (1 << AmazingMazeData.DIR_DOWN)) != 0) startYaw = 180f;
         else if ((startMask & (1 << AmazingMazeData.DIR_LEFT)) != 0) startYaw = -90f;
         playerObject.transform.eulerAngles = new Vector3(0f, startYaw, 0f);
+        Physics.SyncTransforms(); // make the CharacterController start at the spawn point, not the origin
 
         Camera cam = Camera.main;
         if (cam != null)
