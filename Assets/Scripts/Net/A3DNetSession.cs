@@ -25,7 +25,7 @@
 // Race (2026-12): the first player to reach the goal cube wins it. Finishing sends A3DFinishMsg to
 // the host, which keeps the finish order for the current maze (by seed) and sends it to everyone
 // (A3DRaceMsg). The winner's colour goes on the cube and the map's end box, and everyone gets the
-// confetti and jingle; later finishers get a short chime (only on their own device). A trophy
+// confetti and jingle; later finishers get a short chime that everyone hears. A trophy
 // board (A3DTrophyBoard) above the cube lists 1st-3rd with times on one shared clock: the host's
 // time since it sent the maze to everyone. A player alone in a session plays single player: the
 // board then only shows when they beat the level's best time.
@@ -530,8 +530,9 @@ public class A3DNetSession : MonoBehaviour {
     if (m.newest == 0) {
       Debug.Log("[A3DNetSession] the race was won" + (finishers[0].netId == me ? " (by you)" : "") + ": celebrating");
       Builder.CelebrateRaceWin(finishers[0].color);
-    } else if (finishers[m.newest].netId == me) {
-      Debug.Log("[A3DNetSession] you finished " + (m.newest + 1));
+    } else {
+      // everyone hears it, from the goal
+      Debug.Log("[A3DNetSession] " + (finishers[m.newest].netId == me ? "you" : "a player") + " finished " + (m.newest + 1));
       Builder.PlayFinishChime();
     }
   }

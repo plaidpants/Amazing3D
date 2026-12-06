@@ -973,7 +973,41 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     {
         EnsureProceduralAudioAndWind();
         if (finishChimeClip == null) finishChimeClip = CreateFinishChimeClip(AudioSettings.outputSampleRate > 0 ? AudioSettings.outputSampleRate : 48000);
-        if (sfxAudioSource != null) sfxAudioSource.PlayOneShot(finishChimeClip, 0.6f);
+        PlayClipAt3D(finishChimeClip, GoalSoundPosition(), 0.7f, 20);
+    }
+
+    // ---- 3D sound at a place in the maze (everything but the ambience and the map's UI clicks) ----
+    private AudioSource activeFanfare3D;
+
+    Vector3 GoalSoundPosition()
+    {
+        if (MazeData == null) return activePlayerHeadOrBody != null ? activePlayerHeadOrBody.position : Vector3.zero;
+        return CellToWorldCenter(MazeData.EndPos.r, MazeData.EndPos.c, GetLayerBaseFloorY(MazeData.EndPos.layer) + 1.8f);
+    }
+
+    // A one-shot 3D source at pos (flat maze space). Loud enough to hear across a big maze, and
+    // panned by direction so you can turn towards it. Removed when the clip ends.
+    AudioSource PlayClipAt3D(AudioClip clip, Vector3 pos, float volume, int priority)
+    {
+        if (clip == null) return null;
+        GameObject g = new GameObject("Sound3D_" + clip.name);
+        g.transform.position = pos;
+        AudioSource s = g.AddComponent<AudioSource>();
+        s.clip = clip;
+        s.volume = volume;
+        s.priority = priority;
+        s.spatialBlend = 1f;
+        s.rolloffMode = AudioRolloffMode.Linear;
+        s.minDistance = 8f;
+        s.maxDistance = 300f;
+        s.dopplerLevel = 0f;
+        s.spread = 0f;
+        s.bypassReverbZones = true;
+        s.ignoreListenerPause = true;
+        s.playOnAwake = false;
+        s.Play();
+        Destroy(g, clip.length + 0.2f);
+        return s;
     }
 
     static AudioClip CreateFinishChimeClip(int sampleRate)
@@ -6115,16 +6149,11 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     void PlayVictoryFanfareAndFireworks()
     {
         EnsureProceduralAudioAndWind();
-        if (fanfareAudioSource != null && victoryFanfareClip != null)
+        // From the goal, in 3D, so a player elsewhere in the maze can tell where it is.
+        if (victoryFanfareClip != null)
         {
-            fanfareAudioSource.Stop();
-            fanfareAudioSource.clip = victoryFanfareClip;
-            fanfareAudioSource.volume = 0.95f;
-            fanfareAudioSource.Play();
-        }
-        else if (sfxAudioSource != null && victoryFanfareClip != null)
-        {
-            sfxAudioSource.PlayOneShot(victoryFanfareClip, 0.95f);
+            if (activeFanfare3D != null) Destroy(activeFanfare3D.gameObject);
+            activeFanfare3D = PlayClipAt3D(victoryFanfareClip, GoalSoundPosition(), 0.95f, 0);
         }
 
         UpdateBreadcrumbsAnd2DMap();
@@ -6155,8 +6184,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                 UnityEngine.Random.Range(-1.6f, 1.6f)
             );
 
-            if (sfxAudioSource != null && fireworkPopClip != null)
-                sfxAudioSource.PlayOneShot(fireworkPopClip, 0.85f);
+            if (fireworkPopClip != null)
+                PlayClipAt3D(fireworkPopClip, burstOrigin, 0.85f, 30);
 
             StartCoroutine(AnimateSingleFireworkBurst(activeFireworksRoot.transform, burstOrigin));
             yield return new WaitForSeconds(0.55f);
