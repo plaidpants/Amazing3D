@@ -32,9 +32,11 @@ public class A3DTrophyBoard : MonoBehaviour {
   }
 
   void Awake() {
-    quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-    quad.name = "Board";
-    Destroy(quad.GetComponent<Collider>());
+    // A finely divided quad, not Unity's 2-triangle one: curved space bends the board vertex by
+    // vertex like the maze, and with only 4 corners the text came out sheared and kinked.
+    quad = new GameObject("Board");
+    quad.AddComponent<MeshFilter>().sharedMesh = GridQuad(24, 12);
+    quad.AddComponent<MeshRenderer>();
     quad.transform.SetParent(transform, false);
     Shader sh = Shader.Find("Custom/MacUnlitTexture");
     mat = new Material(sh != null ? sh : Shader.Find("Unlit/Texture"));
@@ -45,6 +47,31 @@ public class A3DTrophyBoard : MonoBehaviour {
     r.receiveShadows = false;
     r.localBounds = new Bounds(Vector3.zero, Vector3.one * 2000f); // curved space can move it far from its flat spot
     gameObject.SetActive(false);
+  }
+
+  // a 1 x 1 quad facing -Z (like PrimitiveType.Quad), cut into nx x ny cells
+  static Mesh GridQuad(int nx, int ny) {
+    var v = new Vector3[(nx + 1) * (ny + 1)];
+    var uv = new Vector2[v.Length];
+    var n = new Vector3[v.Length];
+    for (int j = 0; j <= ny; j++)
+      for (int i = 0; i <= nx; i++) {
+        int k = j * (nx + 1) + i;
+        v[k] = new Vector3(i / (float)nx - .5f, j / (float)ny - .5f, 0f);
+        uv[k] = new Vector2(i / (float)nx, j / (float)ny);
+        n[k] = Vector3.back;
+      }
+    var t = new int[nx * ny * 6];
+    int q = 0;
+    for (int j = 0; j < ny; j++)
+      for (int i = 0; i < nx; i++) {
+        int bl = j * (nx + 1) + i, br = bl + 1, tl = bl + nx + 1, tr = tl + 1;
+        t[q++] = bl; t[q++] = tl; t[q++] = tr; // clockwise seen from -Z
+        t[q++] = bl; t[q++] = tr; t[q++] = br;
+      }
+    var m = new Mesh { name = "TrophyBoardGrid", vertices = v, uv = uv, normals = n, triangles = t };
+    m.RecalculateBounds();
+    return m;
   }
 
   void OnDestroy() {

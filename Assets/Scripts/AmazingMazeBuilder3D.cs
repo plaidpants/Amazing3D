@@ -694,6 +694,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         {
             ToggleRunMode();
         }
+        FollowCapsLockForRun();
         if (DesktopInput.KeyDown(KeyCode.LeftBracket)) StepPendingSkillLevel(-1);
         if (DesktopInput.KeyDown(KeyCode.RightBracket)) StepPendingSkillLevel(+1);
         if (DesktopInput.KeyDown(KeyCode.N)) StartNewMazeWithPendingSkill();
@@ -1890,6 +1891,28 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         }
 
         return GetLayerBaseFloorY(MazeData.PlayerPos.layer);
+    }
+
+    // Desktop: Caps Lock locks running on (and off again), following the keyboard's Caps Lock light.
+    // Shift still toggles in between. Where the lock state can't be read, pressing Caps Lock toggles.
+    private int lastCapsLockState = -1; // -1 = not read yet
+    void FollowCapsLockForRun()
+    {
+        if (DesktopInput.CapsLockState(out bool capsOn))
+        {
+            int s = capsOn ? 1 : 0;
+            if (s != lastCapsLockState)
+            {
+                bool first = lastCapsLockState < 0;
+                lastCapsLockState = s;
+                if (first && !capsOn) return; // starting with Caps Lock off leaves run mode alone
+                if (isRunMode != capsOn) ToggleRunMode();
+            }
+        }
+        else if (DesktopInput.KeyDown(KeyCode.CapsLock))
+        {
+            ToggleRunMode();
+        }
     }
 
     public void ToggleRunMode()
@@ -8844,6 +8867,30 @@ public static class DesktopInput
 #endif
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern short GetKeyState(int nVirtKey);
+#endif
+
+    // The Caps Lock light (on / off). False = can't be read here (not Windows).
+    public static bool CapsLockState(out bool on)
+    {
+        on = false;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+        try
+        {
+            on = (GetKeyState(0x14) & 1) != 0; // VK_CAPITAL, low bit = toggled
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+#else
+        return false;
+#endif
+    }
+
     public static bool LeftClickDown()
     {
 #if ENABLE_INPUT_SYSTEM
@@ -8899,6 +8946,7 @@ public static class DesktopInput
         {
             case KeyCode.Tab: return UnityEngine.InputSystem.Key.Tab;
             case KeyCode.LeftShift: return UnityEngine.InputSystem.Key.LeftShift;
+            case KeyCode.CapsLock: return UnityEngine.InputSystem.Key.CapsLock;
             case KeyCode.RightShift: return UnityEngine.InputSystem.Key.RightShift;
             case KeyCode.LeftBracket: return UnityEngine.InputSystem.Key.LeftBracket;
             case KeyCode.RightBracket: return UnityEngine.InputSystem.Key.RightBracket;
