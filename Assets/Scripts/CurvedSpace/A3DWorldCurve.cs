@@ -23,6 +23,67 @@ public class A3DWorldCurve : MonoBehaviour
         Torus = 4,    // inside the rim of a ring: curls up along the ring and, more tightly, across it
     }
 
+    // Which way the cylinder curls / the torus ring runs. Auto = along the maze's long side.
+    public enum CurveAxis { Auto = 0, NorthSouth = 1, EastWest = 2 }
+
+    // What the shader needs: mode code, signed radius, signed torus tube radius, max bend angle.
+    public struct Shape
+    {
+        public float code, radius, tube, thetaMax;
+        public bool IsFlat => code < 0.5f;
+    }
+
+    // The maze is wrapped onto a whole cylinder / sphere / torus, and `coverageDegrees` says how much
+    // of the way round it reaches: the radius is picked so the maze's long side spans that angle.
+    // Slight = a big radius, a gentle 30 degrees; Wild = a small radius, 270 degrees. The maze never
+    // wraps onto itself: coverage is capped below a full turn, and the sphere is capped so even the
+    // maze's far corner stays short of the point directly opposite (where everything would pinch).
+    public static Shape Compute(CurveMode mode, CurveAxis axis, float coverageDegrees, bool bendDown, float extentNS, float extentEW)
+    {
+        Shape s = default;
+        float cov = Mathf.Clamp(coverageDegrees, 10f, 300f) * Mathf.Deg2Rad;
+        extentNS = Mathf.Max(3f, extentNS);
+        extentEW = Mathf.Max(3f, extentEW);
+        bool ew = axis == CurveAxis.Auto ? extentEW > extentNS : axis == CurveAxis.EastWest;
+        float along = ew ? extentEW : extentNS;  // cylinder: the side that curls; torus: along the ring
+        float across = ew ? extentNS : extentEW; // torus: across the tube
+        switch (mode)
+        {
+            case CurveMode.Cylinder:
+                s.code = ew ? 2f : 1f;
+                s.radius = along / cov;
+                s.thetaMax = 2f * Mathf.PI;
+                break;
+            case CurveMode.Sphere:
+                float longSide = Mathf.Max(extentNS, extentEW);
+                float diagonal = Mathf.Sqrt(extentNS * extentNS + extentEW * extentEW);
+                s.code = 3f;
+                s.radius = Mathf.Max(longSide / cov, diagonal / (170f * Mathf.Deg2Rad));
+                s.thetaMax = 179f * Mathf.Deg2Rad;
+                break;
+            case CurveMode.Torus:
+                s.code = ew ? 5f : 4f;
+                s.radius = along / cov;
+                s.tube = Mathf.Min(s.radius, across / cov);
+                s.thetaMax = 2f * Mathf.PI;
+                break;
+            default:
+                return s;
+        }
+        s.radius = Mathf.Max(3f, s.radius);
+        s.tube = s.tube > 0f ? Mathf.Clamp(s.tube, 3f, s.radius) : 0f;
+        if (bendDown) { s.radius = -s.radius; s.tube = -s.tube; }
+        return s;
+    }
+
+    // The tightest radius in the shape (sets how finely the maze meshes are cut).
+    public static float TightestRadius(Shape s)
+    {
+        float r = Mathf.Abs(s.radius);
+        if (Mathf.Abs(s.tube) > 0.01f) r = Mathf.Min(r, Mathf.Abs(s.tube));
+        return r;
+    }
+
     public static readonly CurveMode[] CycleOrder = { CurveMode.Off, CurveMode.Cylinder, CurveMode.Sphere, CurveMode.Torus };
 
     // Chord error allowed between grid cuts (metres). The breadcrumbs sit 8 mm above the floor.
@@ -54,7 +115,7 @@ public class A3DWorldCurve : MonoBehaviour
     Transform appliedCullRoot;
     readonly List<MeshRenderer> scratch = new List<MeshRenderer>();
 
-    public bool IsActive => builder != null && builder.curvedSpaceMode != CurveMode.Off && Mathf.Abs(builder.curvedSpaceRadius) > 0.01f;
+    public bool IsActive => builder != null && builder.curvedSpaceMode != CurveMode.Off;
 
     void OnDisable()
     {
@@ -86,11 +147,9 @@ public class A3DWorldCurve : MonoBehaviour
             if (!haveGround) { smoothedGroundY = groundY; haveGround = true; }
             else smoothedGroundY = Mathf.Lerp(smoothedGroundY, groundY, Mathf.Clamp01(Time.deltaTime * 6f));
 
-            float radius = Mathf.Max(2f, Mathf.Abs(builder.curvedSpaceRadius)) * (builder.curvedSpaceBendDown ? -1f : 1f);
-            float maxBend = Mathf.Clamp(builder.curvedSpaceMaxBendDegrees, 10f, 175f) * Mathf.Deg2Rad;
-            float tube = radius * Mathf.Clamp(builder.curvedSpaceTorusTubeRatio, 0.1f, 1f);
-            Shader.SetGlobalVector(ID_Params, new Vector4(ShaderModeCode(mode, builder.curvedSpaceAxisEastWest), radius, smoothedGroundY, maxBend));
-            Shader.SetGlobalVector(ID_Params2, new Vector4(tube, 0f, 0f, 0f));
+            Shape sh = builder.CurrentCurveShape();
+            Shader.SetGlobalVector(ID_Params, new Vector4(sh.code, sh.radius, smoothedGroundY, sh.thetaMax));
+            Shader.SetGlobalVector(ID_Params2, new Vector4(sh.tube, 0f, 0f, 0f));
             Shader.SetGlobalVector(ID_Center, new Vector4(head.x, head.y, head.z, 0f));
         }
 
@@ -100,19 +159,6 @@ public class A3DWorldCurve : MonoBehaviour
         CurveMode cullMode = IsActive ? mode : CurveMode.Off;
         if (cullMode != appliedCullMode || root != appliedCullRoot)
             RefreshCullingBounds();
-    }
-
-    // Shader mode code, see A3DWorldCurve.cginc
-    static float ShaderModeCode(CurveMode mode, bool eastWest)
-    {
-        switch (mode)
-        {
-            case CurveMode.Cylinder: return eastWest ? 2f : 1f;
-            case CurveMode.Sphere: return 3f;
-            case CurveMode.Torus: return eastWest ? 5f : 4f;
-            case (CurveMode)2: return 2f; // old east-west cylinder value from a saved scene
-            default: return 0f;
-        }
     }
 
     // Call after the maze is (re)built so new renderers get the right bounds.

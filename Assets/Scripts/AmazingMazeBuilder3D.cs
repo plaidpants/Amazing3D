@@ -85,18 +85,22 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     bool UseUnityShadows => enableShadows && !enableNonEuclideanShadows;
 
     [Header("Curved Space (experimental: bends the view, not the gameplay)")]
-    [Tooltip("Bends the picture of the maze around the player so far-away parts rise up into view. Movement, collisions, teleport and the sun stay flat. In game: the globe button on the map opens the Space page. Desktop keys: C cycles the shape, X flips the axis, - / = shrink or grow the radius, B flips bend up / bend down. Choices made in game are remembered (PlayerPrefs) and override these at startup.")]
+    [Tooltip("Wraps the picture of the maze onto a cylinder, sphere or torus so far-away parts rise up into view. Movement, collisions, teleport and the sun stay flat. In game: the globe button on the map opens the Space page. Desktop keys: C cycles the shape, X cycles the axis, - / = less or more curve, B flips bend up / bend down. Choices made in game are remembered (PlayerPrefs) and override these at startup.")]
     public A3DWorldCurve.CurveMode curvedSpaceMode = A3DWorldCurve.CurveMode.Cylinder;
-    [Tooltip("Cylinder and torus: off = the maze curls up ahead and behind (north-south), on = left and right (east-west).")]
-    public bool curvedSpaceAxisEastWest = false;
-    [Tooltip("Torus only: tube radius as a fraction of the main radius. Smaller curls up more tightly across the ring.")]
-    [Range(0.1f, 1f)] public float curvedSpaceTorusTubeRatio = 0.5f;
-    [Tooltip("Radius of the cylinder or sphere in metres. Smaller bends harder (a cell is 3 m; half a turn takes pi x radius).")]
-    public float curvedSpaceRadius = 25f;
+    [Tooltip("How far round the surface the maze's long side reaches, in degrees (30 = slight, 270 = wild). The radius follows from the maze size.")]
+    [Range(10f, 300f)] public float curvedSpaceCoverageDegrees = 120f;
+    [Tooltip("Cylinder: which way it curls. Torus: which way the ring runs. Auto = along the maze's long side.")]
+    public A3DWorldCurve.CurveAxis curvedSpaceAxis = A3DWorldCurve.CurveAxis.Auto;
     [Tooltip("Off: the maze curls up around you (Inception). On: it falls away like a tiny planet.")]
     public bool curvedSpaceBendDown = false;
-    [Tooltip("How far the maze may curl before it carries on straight. 90 = far parts stand up like a wall; 180 = they reach overhead.")]
-    [Range(10f, 175f)] public float curvedSpaceMaxBendDegrees = 120f;
+
+    // Current cylinder / sphere / torus for this maze's size
+    public A3DWorldCurve.Shape CurrentCurveShape()
+    {
+        float ns = MazeData != null ? MazeData.MaxRow * cellSize : 60f;
+        float ew = MazeData != null ? MazeData.MaxCol * cellSize : 60f;
+        return A3DWorldCurve.Compute(curvedSpaceMode, curvedSpaceAxis, curvedSpaceCoverageDegrees, curvedSpaceBendDown, ns, ew);
+    }
 
     public Transform MazeRootTransform => mazeRoot != null ? mazeRoot.transform : null;
     private A3DWorldCurve worldCurve;
@@ -1499,7 +1503,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     IEnumerator TessellateMazeForCurvedSpaceRoutine()
     {
         if (mazeRoot == null || curvedSpaceMode == A3DWorldCurve.CurveMode.Off) yield break;
-        float step = A3DWorldCurve.TessellationStepFor(curvedSpaceRadius, cellSize);
+        float step = A3DWorldCurve.TessellationStepFor(A3DWorldCurve.TightestRadius(CurrentCurveShape()), cellSize);
         if (builtCurveTessStep > 0f && builtCurveTessStep <= step + 1e-4f) yield break;
 
         MeshFilter[] filters = mazeRoot.GetComponentsInChildren<MeshFilter>(true);
@@ -1546,7 +1550,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         SaveCurvedSpaceSettings();
         if (!isGeneratingMaze) RunEnumeratorToCompletion(TessellateMazeForCurvedSpaceRoutine());
         if (worldCurve != null) worldCurve.RefreshCullingBounds();
-        Debug.Log($"[CurvedSpace] {curvedSpaceMode}{(curvedSpaceAxisEastWest ? " E-W" : " N-S")}, radius {curvedSpaceRadius:0.#} m, bend {(curvedSpaceBendDown ? "down" : "up")}, wrap {curvedSpaceMaxBendDegrees:0} deg");
+        var sh = CurrentCurveShape();
+        Debug.Log($"[CurvedSpace] {curvedSpaceMode}, axis {curvedSpaceAxis}, covers {curvedSpaceCoverageDegrees:0} deg, radius {Mathf.Abs(sh.radius):0.#} m, tube {Mathf.Abs(sh.tube):0.#} m, bend {(curvedSpaceBendDown ? "down" : "up")}");
     }
 
     void LoadCurvedSpaceSettings()
@@ -1555,20 +1560,18 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         if (!PlayerPrefs.HasKey(k + "mode")) return;
         int m = PlayerPrefs.GetInt(k + "mode", (int)curvedSpaceMode);
         curvedSpaceMode = Array.IndexOf(A3DWorldCurve.CycleOrder, (A3DWorldCurve.CurveMode)m) >= 0 ? (A3DWorldCurve.CurveMode)m : A3DWorldCurve.CurveMode.Cylinder;
-        curvedSpaceRadius = Mathf.Clamp(PlayerPrefs.GetFloat(k + "radius", curvedSpaceRadius), 5f, 500f);
-        curvedSpaceMaxBendDegrees = Mathf.Clamp(PlayerPrefs.GetFloat(k + "wrap", curvedSpaceMaxBendDegrees), 10f, 175f);
+        curvedSpaceCoverageDegrees = Mathf.Clamp(PlayerPrefs.GetFloat(k + "coverage", curvedSpaceCoverageDegrees), 10f, 300f);
         curvedSpaceBendDown = PlayerPrefs.GetInt(k + "down", curvedSpaceBendDown ? 1 : 0) != 0;
-        curvedSpaceAxisEastWest = PlayerPrefs.GetInt(k + "ew", curvedSpaceAxisEastWest ? 1 : 0) != 0;
+        curvedSpaceAxis = (A3DWorldCurve.CurveAxis)Mathf.Clamp(PlayerPrefs.GetInt(k + "axis", (int)curvedSpaceAxis), 0, 2);
     }
 
     void SaveCurvedSpaceSettings()
     {
         string k = PREFS_PREFIX + "Curve_";
         PlayerPrefs.SetInt(k + "mode", (int)curvedSpaceMode);
-        PlayerPrefs.SetFloat(k + "radius", curvedSpaceRadius);
-        PlayerPrefs.SetFloat(k + "wrap", curvedSpaceMaxBendDegrees);
+        PlayerPrefs.SetFloat(k + "coverage", curvedSpaceCoverageDegrees);
         PlayerPrefs.SetInt(k + "down", curvedSpaceBendDown ? 1 : 0);
-        PlayerPrefs.SetInt(k + "ew", curvedSpaceAxisEastWest ? 1 : 0);
+        PlayerPrefs.SetInt(k + "axis", (int)curvedSpaceAxis);
         PlayerPrefs.Save();
     }
 
@@ -1601,9 +1604,14 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             curvedSpaceMode = A3DWorldCurve.CycleOrder[(idx + 1) % A3DWorldCurve.CycleOrder.Length];
             changed = true;
         }
-        if (DesktopInput.KeyDown(KeyCode.X)) { curvedSpaceAxisEastWest = !curvedSpaceAxisEastWest; changed = true; }
-        if (DesktopInput.KeyDown(KeyCode.Minus)) { curvedSpaceRadius = Mathf.Max(5f, Mathf.Abs(curvedSpaceRadius) / 1.25f); changed = true; }
-        if (DesktopInput.KeyDown(KeyCode.Equals)) { curvedSpaceRadius = Mathf.Min(500f, Mathf.Abs(curvedSpaceRadius) * 1.25f); changed = true; }
+        if (DesktopInput.KeyDown(KeyCode.X)) { curvedSpaceAxis = (A3DWorldCurve.CurveAxis)(((int)curvedSpaceAxis + 1) % 3); changed = true; }
+        if (DesktopInput.KeyDown(KeyCode.Minus) || DesktopInput.KeyDown(KeyCode.Equals))
+        {
+            int i = NearestPreset(SPACE_COVERAGE_PRESETS, curvedSpaceCoverageDegrees);
+            i = Mathf.Clamp(i + (DesktopInput.KeyDown(KeyCode.Equals) ? 1 : -1), 0, SPACE_COVERAGE_PRESETS.Length - 1);
+            curvedSpaceCoverageDegrees = SPACE_COVERAGE_PRESETS[i];
+            changed = true;
+        }
         if (DesktopInput.KeyDown(KeyCode.B)) { curvedSpaceBendDown = !curvedSpaceBendDown; changed = true; }
         if (changed)
         {
@@ -7780,17 +7788,16 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     private const int SPACE_BTN_DONE = 19;
     private const int SPACE_BTN_CHOICE_FIRST = 100; // 100 + row * 8 + option
     private const int SPACE_ROW_H = 26;
-    private static readonly string[] SPACE_LABELS = { "Shape", "Curve", "Wrap angle", "Bend", "Axis" };
+    private static readonly string[] SPACE_LABELS = { "Shape", "Curve", "Bend", "Axis" };
     private static readonly string[][] SPACE_OPTIONS =
     {
         new[] { "Flat", "Cylinder", "Sphere", "Torus" },
         new[] { "Slight", "Gentle", "Medium", "Strong", "Wild" },
-        new[] { "90", "120", "150", "175" },
         new[] { "Up", "Down" },
-        new[] { "N-S", "E-W" },
+        new[] { "Long side", "N-S", "E-W" },
     };
-    private static readonly float[] SPACE_RADIUS_PRESETS = { 60f, 40f, 25f, 15f, 10f };
-    private static readonly float[] SPACE_WRAP_PRESETS = { 90f, 120f, 150f, 175f };
+    // Degrees of the surface the maze's long side covers
+    private static readonly float[] SPACE_COVERAGE_PRESETS = { 30f, 60f, 120f, 180f, 270f };
 
     private static readonly string[] GLOBE_ICON_14X14 = new string[]
     {
@@ -7823,10 +7830,9 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         switch (row)
         {
             case 0: return Mathf.Max(0, Array.IndexOf(A3DWorldCurve.CycleOrder, curvedSpaceMode));
-            case 1: return NearestPreset(SPACE_RADIUS_PRESETS, Mathf.Abs(curvedSpaceRadius));
-            case 2: return NearestPreset(SPACE_WRAP_PRESETS, curvedSpaceMaxBendDegrees);
-            case 3: return curvedSpaceBendDown ? 1 : 0;
-            default: return curvedSpaceAxisEastWest ? 1 : 0;
+            case 1: return NearestPreset(SPACE_COVERAGE_PRESETS, curvedSpaceCoverageDegrees);
+            case 2: return curvedSpaceBendDown ? 1 : 0;
+            default: return (int)curvedSpaceAxis;
         }
     }
 
@@ -7835,10 +7841,9 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         switch (row)
         {
             case 0: curvedSpaceMode = A3DWorldCurve.CycleOrder[opt]; break;
-            case 1: curvedSpaceRadius = SPACE_RADIUS_PRESETS[opt]; break;
-            case 2: curvedSpaceMaxBendDegrees = SPACE_WRAP_PRESETS[opt]; break;
-            case 3: curvedSpaceBendDown = opt == 1; break;
-            default: curvedSpaceAxisEastWest = opt == 1; break;
+            case 1: curvedSpaceCoverageDegrees = SPACE_COVERAGE_PRESETS[opt]; break;
+            case 2: curvedSpaceBendDown = opt == 1; break;
+            default: curvedSpaceAxis = (A3DWorldCurve.CurveAxis)opt; break;
         }
     }
 
@@ -7847,7 +7852,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     {
         if (row == 0) return true;
         if (curvedSpaceMode == A3DWorldCurve.CurveMode.Off) return false;
-        if (row == 4) return curvedSpaceMode != A3DWorldCurve.CurveMode.Sphere;
+        if (row == 3) return curvedSpaceMode != A3DWorldCurve.CurveMode.Sphere;
         return true;
     }
 
@@ -7970,7 +7975,15 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         // Footer: Done (the default button)
         GetWristButtonRect(SPACE_BTN_DONE, out int kx, out int ky, out int kw, out int kh);
         FillRectFB(mx + 12, ky - 8, mw - 24, 1, 1);
-        DrawChicagoTextFB(mx + 14, ky + (kh - 14) / 2, "Only the view bends.", 1);
+        string info = "Only the view bends.";
+        if (curvedSpaceMode != A3DWorldCurve.CurveMode.Off)
+        {
+            var sh = CurrentCurveShape();
+            info = curvedSpaceMode == A3DWorldCurve.CurveMode.Torus
+                ? $"Radius {Mathf.Abs(sh.radius):0} m, tube {Mathf.Abs(sh.tube):0} m"
+                : $"Radius {Mathf.Abs(sh.radius):0} m";
+        }
+        DrawChicagoTextFB(mx + 14, ky + (kh - 14) / 2, info, 1);
         DrawMacRoundRectButtonFB(kx, ky, kw, kh, "Done", hoveredWristButtonIndex == SPACE_BTN_DONE);
         FillRectFB(kx - 3, ky - 3, kw + 6, 1, 1);
         FillRectFB(kx - 3, ky + kh + 2, kw + 6, 1, 1);
