@@ -36,8 +36,9 @@ public class A3DWorldCurve : MonoBehaviour
     // The maze is wrapped onto a whole cylinder / sphere / torus, and `coverageDegrees` says how much
     // of the way round it reaches: the radius is picked so the maze's long side spans that angle.
     // Slight = a big radius, a gentle 30 degrees; Wild = a small radius, 270 degrees. The maze never
-    // wraps onto itself: coverage is capped below a full turn, and the sphere is capped so even the
-    // maze's far corner stays short of the point directly opposite (where everything would pinch).
+    // wraps onto itself: coverage stays below a full turn; on the sphere the far maze eases into a cap
+    // short of the point directly opposite (see the shader); the torus tube is kept thin enough that
+    // the ring never passes through its own middle.
     public static Shape Compute(CurveMode mode, CurveAxis axis, float coverageDegrees, bool bendDown, float extentNS, float extentEW)
     {
         Shape s = default;
@@ -55,16 +56,19 @@ public class A3DWorldCurve : MonoBehaviour
                 s.thetaMax = 2f * Mathf.PI;
                 break;
             case CurveMode.Sphere:
-                float longSide = Mathf.Max(extentNS, extentEW);
-                float diagonal = Mathf.Sqrt(extentNS * extentNS + extentEW * extentEW);
                 s.code = 3f;
-                s.radius = Mathf.Max(longSide / cov, diagonal / (170f * Mathf.Deg2Rad));
-                s.thetaMax = 179f * Mathf.Deg2Rad;
+                s.radius = Mathf.Max(extentNS, extentEW) / cov;
+                s.thetaMax = 170f * Mathf.Deg2Rad; // soft limit, see A3DWorldCurve.cginc
                 break;
             case CurveMode.Torus:
+                // The tube must stay under 45% of the ring radius, or the inner side of the tube
+                // crosses the ring's axis and the maze folds through itself. The short side may
+                // reach at most 300 degrees round the tube (from wherever you stand), so the ring
+                // grows when needed to keep a tube that big.
+                const float tubeFrac = 0.45f, maxTubeTurn = 300f * Mathf.Deg2Rad;
                 s.code = ew ? 5f : 4f;
-                s.radius = along / cov;
-                s.tube = Mathf.Min(s.radius, across / cov);
+                s.radius = Mathf.Max(along / cov, across / (maxTubeTurn * tubeFrac));
+                s.tube = Mathf.Clamp(across / cov, across / maxTubeTurn, tubeFrac * s.radius);
                 s.thetaMax = 2f * Mathf.PI;
                 break;
             default:

@@ -75,10 +75,19 @@ inline float3 A3D_CurveWorld(float3 p)
     }
     else if (mode < 3.5)
     {
-        // Sphere: rolls up in every direction
+        // Sphere: rolls up in every direction. Far parts would meet at the point straight above you
+        // (and fold over past it), so past a knee the angle eases toward thetaMax instead: the far
+        // maze crowds into a cap overhead but never reaches the opposite point or overlaps.
         float d = length(off);
         if (d < 1e-5) return p;
-        float2 b = A3D_Bend(d, R, R - h, thetaMax);
+        float theta = d / abs(R);
+        float knee = thetaMax - 1.0472;  // 60 degrees before the limit
+        if (theta > knee)
+        {
+            float span = thetaMax - knee;
+            theta = knee + span * (1.0 - exp(-(theta - knee) / span));
+        }
+        float2 b = A3D_Bend(theta * abs(R), R, R - h, 10.0);
         q.xz = _A3DCurveCenter.xz + (off / d) * b.x;
         q.y = g + R - b.y;
     }
