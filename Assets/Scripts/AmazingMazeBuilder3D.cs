@@ -17,6 +17,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     [Header("VR / XR Setup (Drag 'XR Origin (XR Rig)' here!)")]
     public Transform xrRigRoot;
+    [Tooltip("When no XR headset is running (Play in the editor without Quest Link, or a PC build), switch the XR rig off and play with mouse look + WASD instead. A PC build started with -novr always plays this way.")]
+    public bool desktopFallbackWithoutHeadset = true;
     public Transform leftWristTransform;
     public Vector3 wristMapLocalPosition = new Vector3(0.06f, 0.05f, -0.08f);
     public Vector3 wristMapLocalEuler = new Vector3(45f, 20f, 0f);
@@ -456,6 +458,13 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         lastBuiltSkillLevel = skillLevel;
         ResetMazeTimerAndSolution();
 
+        // -novr on the command line forces desktop play even with a headset connected
+        bool forceDesktop = !Application.isMobilePlatform && HasCommandLineSwitch("-novr");
+        if (forceDesktop) StopXRHeadset();
+        if (xrRigRoot != null && !Application.isMobilePlatform &&
+            (forceDesktop || (desktopFallbackWithoutHeadset && !IsXRHeadsetRunning())))
+            SwitchXRRigOffForDesktopPlay();
+
         if (xrRigRoot != null)
             CacheXRLocomotionAndTeleportComponents();
 
@@ -644,8 +653,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             return;
         }
 
-#if ENABLE_LEGACY_INPUT_MANAGER
-        if (Input.GetKeyDown(KeyCode.Tab))
+        // Desktop keys (work with either Active Input Handling setting; see DesktopInput)
+        if (DesktopInput.KeyDown(KeyCode.Tab))
         {
             architectureStyle = (architectureStyle == WallArchitectureStyle.FlatEdgedMac1Bit)
                 ? WallArchitectureStyle.CycladicRounded
@@ -655,17 +664,16 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             UpdateNonEuclideanTunnelState();
             UpdateBreadcrumbsAnd2DMap();
         }
-        if (Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift))
+        if (DesktopInput.KeyDown(KeyCode.LeftShift) || DesktopInput.KeyDown(KeyCode.RightShift))
         {
             ToggleRunMode();
         }
-        if (Input.GetKeyDown(KeyCode.LeftBracket)) StepPendingSkillLevel(-1);
-        if (Input.GetKeyDown(KeyCode.RightBracket)) StepPendingSkillLevel(+1);
-        if (Input.GetKeyDown(KeyCode.N)) StartNewMazeWithPendingSkill();
-        if ((Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) && IsNextLevelOffered()) StartNewMazeWithPendingSkill();
-        if (Input.GetKeyDown(KeyCode.H)) ToggleSolutionDisplay();
-        if (Input.GetKeyDown(KeyCode.R) && mazeSolvedState) ReplayMaze();
-#endif
+        if (DesktopInput.KeyDown(KeyCode.LeftBracket)) StepPendingSkillLevel(-1);
+        if (DesktopInput.KeyDown(KeyCode.RightBracket)) StepPendingSkillLevel(+1);
+        if (DesktopInput.KeyDown(KeyCode.N)) StartNewMazeWithPendingSkill();
+        if ((DesktopInput.KeyDown(KeyCode.Return) || DesktopInput.KeyDown(KeyCode.KeypadEnter)) && IsNextLevelOffered()) StartNewMazeWithPendingSkill();
+        if (DesktopInput.KeyDown(KeyCode.H)) ToggleSolutionDisplay();
+        if (DesktopInput.KeyDown(KeyCode.R) && mazeSolvedState) ReplayMaze();
         if (activePlayerHeadOrBody == null) return;
 
         bool needRedraw2D = false;
@@ -7612,6 +7620,61 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         mac2DMapTex.Apply();
     }
 
+    static bool HasCommandLineSwitch(string name)
+    {
+        foreach (string arg in Environment.GetCommandLineArgs())
+            if (string.Equals(arg, name, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    // -novr: shut the XR loader down so the headset stops rendering and the game draws to the desktop window.
+    static void StopXRHeadset()
+    {
+        try
+        {
+            var manager = UnityEngine.XR.Management.XRGeneralSettings.Instance != null
+                ? UnityEngine.XR.Management.XRGeneralSettings.Instance.Manager : null;
+            if (manager != null && manager.isInitializationComplete)
+            {
+                manager.StopSubsystems();
+                manager.DeinitializeLoader();
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("[AmazingMaze] -novr: could not stop XR: " + ex.Message);
+        }
+    }
+
+    // Is an XR display (headset) actually rendering? False in the editor when Quest Link / OpenXR runtime isn't connected.
+    static bool IsXRHeadsetRunning()
+    {
+        var displays = new List<UnityEngine.XR.XRDisplaySubsystem>();
+        SubsystemManager.GetInstances(displays);
+        foreach (var d in displays)
+            if (d != null && d.running) return true;
+        return false;
+    }
+
+    // Desktop play without a headset: keep the rig's camera (moved out of the rig, head tracking off) for the
+    // desktop walker, and switch the rest of the rig off so its locomotion and rays don't fight the walker.
+    void SwitchXRRigOffForDesktopPlay()
+    {
+        Debug.Log("[AmazingMaze] No XR headset running: desktop controls (mouse look, WASD, Shift = run, Esc = free cursor).");
+        Camera rigCam = xrRigRoot.GetComponentInChildren<Camera>(true);
+        if (rigCam != null)
+        {
+            foreach (var mb in rigCam.GetComponents<MonoBehaviour>())
+                if (mb != null && mb.GetType().Name.Contains("TrackedPoseDriver")) mb.enabled = false;
+            rigCam.transform.SetParent(null, true);
+            rigCam.gameObject.tag = "MainCamera";
+            rigCam.gameObject.SetActive(true);
+            rigCam.enabled = true;
+        }
+        xrRigRoot.gameObject.SetActive(false);
+        xrRigRoot = null;
+    }
+
     void SpawnSimpleDesktopPlayer()
     {
         GameObject playerObject = new GameObject("DesktopPlayer");
@@ -7699,21 +7762,21 @@ public class SimpleDesktopMazeWalker : MonoBehaviour
 
     void Update()
     {
-#if ENABLE_LEGACY_INPUT_MANAGER
-        if (Input.GetKeyDown(KeyCode.Escape))
+        if (DesktopInput.KeyDown(KeyCode.Escape))
         {
             if (Cursor.lockState == CursorLockMode.Locked) UnlockCursor();
             else LockCursor();
         }
-        else if (Input.GetMouseButtonDown(0) && Cursor.lockState != CursorLockMode.Locked)
+        else if (DesktopInput.LeftClickDown() && Cursor.lockState != CursorLockMode.Locked)
         {
             LockCursor();
         }
 
         if (Cursor.lockState == CursorLockMode.Locked)
         {
-            float mx = Input.GetAxis("Mouse X") * 2.2f;
-            float my = Input.GetAxis("Mouse Y") * 2.2f;
+            Vector2 look = DesktopInput.MouseLook();
+            float mx = look.x * 2.2f;
+            float my = look.y * 2.2f;
             transform.Rotate(0f, mx, 0f);
             pitch = Mathf.Clamp(pitch - my, -80f, 80f);
             if (camTransform != null) camTransform.localEulerAngles = new Vector3(pitch, 0f, 0f);
@@ -7723,8 +7786,9 @@ public class SimpleDesktopMazeWalker : MonoBehaviour
         if (builder.IsGeneratingMaze) return;
 
         float speed = builder.isRunMode ? builder.runSpeed : builder.walkSpeed;
-        float h = Input.GetAxisRaw("Horizontal");
-        float v = Input.GetAxisRaw("Vertical");
+        Vector2 walk = DesktopInput.MoveAxes();
+        float h = walk.x;
+        float v = walk.y;
         Vector3 move = (transform.right * h + transform.forward * v).normalized * speed;
         cc.Move(move * Time.deltaTime);
 
@@ -7739,6 +7803,97 @@ public class SimpleDesktopMazeWalker : MonoBehaviour
             Physics.SyncTransforms();
             cc.enabled = true;
         }
+    }
+}
+
+// Desktop keyboard and mouse for both input backends. The project's Active Input Handling (Project Settings >
+// Player) is set to the new Input System only, which compiles out every legacy UnityEngine.Input call, so the
+// desktop walker and hotkeys must read Keyboard/Mouse from the Input System. Legacy Input is still used if that
+// is the only backend enabled.
+public static class DesktopInput
+{
+    public static bool KeyDown(KeyCode k)
+    {
+#if ENABLE_INPUT_SYSTEM
+        var kb = UnityEngine.InputSystem.Keyboard.current;
+        if (kb != null)
+        {
+            var key = Map(k);
+            if (key != UnityEngine.InputSystem.Key.None && kb[key].wasPressedThisFrame) return true;
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        if (Input.GetKeyDown(k)) return true;
+#endif
+        return false;
+    }
+
+    public static bool LeftClickDown()
+    {
+#if ENABLE_INPUT_SYSTEM
+        var mouse = UnityEngine.InputSystem.Mouse.current;
+        if (mouse != null && mouse.leftButton.wasPressedThisFrame) return true;
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        if (Input.GetMouseButtonDown(0)) return true;
+#endif
+        return false;
+    }
+
+    // Mouse movement this frame, scaled like the legacy "Mouse X" / "Mouse Y" axes (0.1 per pixel)
+    public static Vector2 MouseLook()
+    {
+#if ENABLE_INPUT_SYSTEM
+        var mouse = UnityEngine.InputSystem.Mouse.current;
+        if (mouse != null) return mouse.delta.ReadValue() * 0.1f;
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y"));
+#else
+        return Vector2.zero;
 #endif
     }
-}
+
+    // WASD / arrow keys as x = strafe, y = forward, each -1..1
+    public static Vector2 MoveAxes()
+    {
+#if ENABLE_INPUT_SYSTEM
+        var kb = UnityEngine.InputSystem.Keyboard.current;
+        if (kb != null)
+        {
+            float x = 0f, y = 0f;
+            if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) x += 1f;
+            if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) x -= 1f;
+            if (kb.wKey.isPressed || kb.upArrowKey.isPressed) y += 1f;
+            if (kb.sKey.isPressed || kb.downArrowKey.isPressed) y -= 1f;
+            return new Vector2(x, y);
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+#else
+        return Vector2.zero;
+#endif
+    }
+
+#if ENABLE_INPUT_SYSTEM
+    static UnityEngine.InputSystem.Key Map(KeyCode k)
+    {
+        switch (k)
+        {
+            case KeyCode.Tab: return UnityEngine.InputSystem.Key.Tab;
+            case KeyCode.LeftShift: return UnityEngine.InputSystem.Key.LeftShift;
+            case KeyCode.RightShift: return UnityEngine.InputSystem.Key.RightShift;
+            case KeyCode.LeftBracket: return UnityEngine.InputSystem.Key.LeftBracket;
+            case KeyCode.RightBracket: return UnityEngine.InputSystem.Key.RightBracket;
+            case KeyCode.Return: return UnityEngine.InputSystem.Key.Enter;
+            case KeyCode.KeypadEnter: return UnityEngine.InputSystem.Key.NumpadEnter;
+            case KeyCode.Escape: return UnityEngine.InputSystem.Key.Escape;
+            case KeyCode.N: return UnityEngine.InputSystem.Key.N;
+            case KeyCode.H: return UnityEngine.InputSystem.Key.H;
+            case KeyCode.R: return UnityEngine.InputSystem.Key.R;
+            default: return UnityEngine.InputSystem.Key.None;
+        }
+    }
+#endif
+}
