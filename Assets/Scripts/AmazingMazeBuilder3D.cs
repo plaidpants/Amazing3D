@@ -102,6 +102,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     private A3DWorldCurve worldCurve;
     private float builtCurveTessStep = 0f; // grid step the current maze meshes were cut at for curved space (0 = not cut)
     private bool showingSpacePage = false;
+    private bool showingArchitecturePage = false;
 
     [Header("2D Map Display Settings")]
     public bool showDesktopHudMap = true;
@@ -202,7 +203,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     // Right-hand Ray Interactor for pointing at the Left Wrist Map Tablet buttons
     private List<MonoBehaviour> rightInteractionRays = new List<MonoBehaviour>();
-    private int hoveredWristButtonIndex = -1; // -1 = none, 0 = Level down arrow, 1 = Level up arrow, 2 = Custom..., 4 = New Game / Next Level, 5 = Solution / Replay, 6 = Trophy, 7 = Toggle Penguin, 8..10 = Stats Modal, 12..17 and 40+ = Custom page, 18 = Space (globe), 19 = Space Done, 100+ = Space page choices
+    private int hoveredWristButtonIndex = -1; // -1 = none, 0 = Level down arrow, 1 = Level up arrow, 2 = Custom..., 4 = New Game / Next Level, 5 = Solution / Replay, 6 = Trophy, 7 = Toggle Penguin, 8..10 = Stats Modal, 12..17 and 40+ = Custom page, 18 = Space (globe), 19 = Space Done, 100+ = Space page choices, 20 = Walls (arch), 21 = Walls Done, 300+ = Walls page choices
 
     // Timer, Statistics, Solution Preview, Ambient Wind & Fireworks
     private const int TOP_BAR_HEIGHT = 36;
@@ -470,6 +471,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         EnsureDither3DMaterials();
         EnsureWorldCurve();
         LoadCurvedSpaceSettings();
+        LoadArchitectureStyle();
         LoadPersistentStats();
         LoadCustomSettings();
         skillLevel = Mathf.Clamp(PlayerPrefs.GetInt(PREFS_PREFIX + "LastLevel", skillLevel), 0, LastLevelIndex);
@@ -678,13 +680,9 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         // Desktop keys (work with either Active Input Handling setting; see DesktopInput)
         if (DesktopInput.KeyDown(KeyCode.Tab))
         {
-            architectureStyle = (architectureStyle == WallArchitectureStyle.FlatEdgedMac1Bit)
-                ? WallArchitectureStyle.CycladicRounded
-                : WallArchitectureStyle.FlatEdgedMac1Bit;
-            RebuildMazeGeometryOnly();
-            IgnoreStairFloorCollisionsForPlayer();
-            UpdateNonEuclideanTunnelState();
-            UpdateBreadcrumbsAnd2DMap();
+            // Next wall style (the same list as the Walls page on the map)
+            int ai = Mathf.Max(0, Array.IndexOf(ARCH_STYLES, architectureStyle));
+            SetArchitectureStyle(ARCH_STYLES[(ai + 1) % ARCH_STYLES.Length]);
         }
         if (DesktopInput.KeyDown(KeyCode.LeftShift) || DesktopInput.KeyDown(KeyCode.RightShift))
         {
@@ -1012,6 +1010,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         confirmingStatsReset = false;
         showingCustomPage = false;
         showingSpacePage = false;
+        showingArchitecturePage = false;
         isShowingSolution = false;
         solutionTimerRemaining = 0f;
         activeSolutionNodes.Clear();
@@ -6107,6 +6106,22 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             y0 = my + mh - h - 10;
             x0 = mx + mw - 14 - w;
         }
+        else if (btnIndex == ARCH_BTN_OPEN)
+        {
+            // Top bar, left of the globe: arch icon that opens the Walls (architecture) page
+            w = 24;
+            h = 24;
+            x0 = fbWidth - 86;
+            y0 = (TOP_BAR_HEIGHT - h) / 2;
+        }
+        else if (btnIndex == ARCH_BTN_DONE)
+        {
+            GetArchitectureModalRect(out int mx, out int my, out int mw, out int mh);
+            h = 26;
+            w = 84;
+            y0 = my + mh - h - 10;
+            x0 = mx + mw - 14 - w;
+        }
         else if (btnIndex == 12 || btnIndex == 13)
         {
             // Custom page footer: Cancel (12) and Create (13)
@@ -6126,6 +6141,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     {
         if (showingCustomPage) return HitTestCustomPage(fbX, fbY);
         if (showingSpacePage) return HitTestSpacePage(fbX, fbY);
+        if (showingArchitecturePage) return HitTestArchitecturePage(fbX, fbY);
         if (showingStatsPage)
         {
             for (int i = 8; i <= 9; i++)
@@ -6149,6 +6165,11 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         GetWristButtonRect(SPACE_BTN_OPEN, out int gx, out int gy, out int gw, out int gh);
         if (fbX >= gx && fbX < gx + gw && fbY >= gy && fbY < gy + gh)
             return SPACE_BTN_OPEN;
+
+        // Arch button (Walls page), left of the globe
+        GetWristButtonRect(ARCH_BTN_OPEN, out int ax, out int ay, out int aw, out int ah);
+        if (fbX >= ax && fbX < ax + aw && fbY >= ay && fbY < ay + ah)
+            return ARCH_BTN_OPEN;
 
         // Post-win tap on maze area toggles victory penguin visibility
         if (mazeSolvedState && fbY >= TOP_BAR_HEIGHT && fbY < fbHeight - BOT_BAR_HEIGHT)
@@ -6179,6 +6200,11 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         if (showingSpacePage)
         {
             ExecuteSpacePageAction(btnIndex);
+            return;
+        }
+        if (showingArchitecturePage)
+        {
+            ExecuteArchitecturePageAction(btnIndex);
             return;
         }
         if (showingStatsPage)
@@ -6229,6 +6255,10 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         else if (btnIndex == SPACE_BTN_OPEN)
         {
             OpenSpacePage();
+        }
+        else if (btnIndex == ARCH_BTN_OPEN)
+        {
+            OpenArchitecturePage();
         }
         else if (btnIndex == 6)
         {
@@ -7233,7 +7263,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                 : string.Format("Time: {0}    {1} Solves: {2}    Best: {3}", FormatTimeMMSS(currentMazeElapsedSeconds), lvName, solves, FormatTimeMMSS(best));
 
         int textW = MeasureChicagoText(statusText);
-        int startX = Mathf.Max(8, (fbWidth - 60 - textW) / 2);
+        int startX = Mathf.Max(8, (fbWidth - 90 - textW) / 2);
         int startY = (TOP_BAR_HEIGHT - 14) / 2;
 
         if (mazeSolvedState)
@@ -7279,6 +7309,24 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             for (int c = 0; c < 14; c++)
             {
                 if (row[c] == '#') SetPixelFB(gix + c, giy + r, gfg);
+            }
+        }
+
+        // Arch icon button (Walls page)
+        GetWristButtonRect(ARCH_BTN_OPEN, out int ax, out int ay, out int aw, out int ah);
+        bool archInvert = (hoveredWristButtonIndex == ARCH_BTN_OPEN) || showingArchitecturePage;
+        byte afg = (byte)(mazeSolvedState ? (archInvert ? 1 : 0) : (archInvert ? 0 : 1));
+        byte abg = (byte)(afg == 1 ? 0 : 1);
+        FillRectFB(ax, ay, aw, ah, afg);
+        FillRectFB(ax + 2, ay + 2, aw - 4, ah - 4, abg);
+        int aix = ax + (aw - 14) / 2;
+        int aiy = ay + (ah - 14) / 2;
+        for (int r = 0; r < 14; r++)
+        {
+            string row = ARCH_ICON_14X14[r];
+            for (int c = 0; c < 14; c++)
+            {
+                if (row[c] == '#') SetPixelFB(aix + c, aiy + r, afg);
             }
         }
     }
@@ -7917,6 +7965,179 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         FillRectFB(kx + kw + 2, ky - 3, 1, kh + 6, 1);
     }
 
+    /* ============================================================================
+     * WALLS PAGE (wrist map): pick the wall architecture style while playing.
+     * Opened by the arch button in the top bar (desktop: Tab cycles). The choice is
+     * remembered (PlayerPrefs) and is a per-player view setting (not synced in multiplayer).
+     * To add a style: add it to WallArchitectureStyle, then add a line to ARCH_STYLES / NAMES / NOTES.
+     * ============================================================================ */
+    private const int ARCH_BTN_OPEN = 20;
+    private const int ARCH_BTN_DONE = 21;
+    private const int ARCH_BTN_CHOICE_FIRST = 300; // 300 + style index
+    private const int ARCH_ROW_H = 30;
+    private static readonly WallArchitectureStyle[] ARCH_STYLES =
+    {
+        WallArchitectureStyle.FlatEdgedMac1Bit,
+        WallArchitectureStyle.CycladicRounded,
+    };
+    private static readonly string[] ARCH_NAMES = { "Mac", "Cycladic" };
+    private static readonly string[] ARCH_NOTES = { "Flat walls, crisp black edges", "Rounded whitewashed walls" };
+
+    private static readonly string[] ARCH_ICON_14X14 = new string[]
+    {
+        "..............",
+        "....######....",
+        "..##......##..",
+        ".#..........#.",
+        ".#...####...#.",
+        "#...#....#...#",
+        "#..#......#..#",
+        "#..#......#..#",
+        "#..#......#..#",
+        "#..#......#..#",
+        "#..#......#..#",
+        "#..#......#..#",
+        "####......####",
+        "..............",
+    };
+
+    void LoadArchitectureStyle()
+    {
+        int a = PlayerPrefs.GetInt(PREFS_PREFIX + "Architecture", -1);
+        if (Enum.IsDefined(typeof(WallArchitectureStyle), a)) architectureStyle = (WallArchitectureStyle)a;
+    }
+
+    // Switches the wall style now (rebuilds the maze meshes; the maze itself and the player stay put) and remembers it.
+    public void SetArchitectureStyle(WallArchitectureStyle style)
+    {
+        if (style == architectureStyle) return;
+        architectureStyle = style;
+        PlayerPrefs.SetInt(PREFS_PREFIX + "Architecture", (int)style);
+        PlayerPrefs.Save();
+        Debug.Log($"[Architecture] {style}");
+        // While a maze is building, the Update check (architectureStyle != lastBuiltStyle) picks it up afterwards
+        if (MazeData == null || isGeneratingMaze) return;
+        RebuildMazeGeometryOnly();
+        IgnoreStairFloorCollisionsForPlayer();
+        UpdateNonEuclideanTunnelState();
+        UpdateBreadcrumbsAnd2DMap();
+    }
+
+    void GetArchitectureModalRect(out int x0, out int y0, out int w, out int h)
+    {
+        w = Mathf.Min(468, fbWidth - 12);
+        h = Mathf.Min(24 + 12 + ARCH_STYLES.Length * ARCH_ROW_H + 12 + 46, fbHeight - 16);
+        x0 = (fbWidth - w) / 2;
+        y0 = (fbHeight - h) / 2;
+    }
+
+    int GetArchitectureRowY(int i)
+    {
+        GetArchitectureModalRect(out int mx, out int my, out int mw, out int mh);
+        return my + 24 + 12 + i * ARCH_ROW_H;
+    }
+
+    void OpenArchitecturePage()
+    {
+        showingStatsPage = false;
+        confirmingStatsReset = false;
+        showingCustomPage = false;
+        showingSpacePage = false;
+        showingArchitecturePage = true;
+        PlayClickBlipSound();
+        RenderEntireMaze2D();
+    }
+
+    int HitTestArchitecturePage(int fbX, int fbY)
+    {
+        GetWristButtonRect(ARCH_BTN_DONE, out int dx, out int dy, out int dw, out int dh);
+        if (fbX >= dx && fbX < dx + dw && fbY >= dy && fbY < dy + dh) return ARCH_BTN_DONE;
+
+        GetArchitectureModalRect(out int mx, out int my, out int mw, out int mh);
+        if (fbX < mx || fbX >= mx + mw || fbY < my || fbY >= my + mh)
+            return ARCH_BTN_DONE; // click outside closes
+
+        for (int i = 0; i < ARCH_STYLES.Length; i++)
+        {
+            int ry = GetArchitectureRowY(i);
+            if (fbY >= ry && fbY < ry + ARCH_ROW_H) return ARCH_BTN_CHOICE_FIRST + i; // whole row is the target
+        }
+        return -1;
+    }
+
+    void ExecuteArchitecturePageAction(int btnIndex)
+    {
+        if (btnIndex == ARCH_BTN_DONE)
+        {
+            showingArchitecturePage = false;
+        }
+        else if (btnIndex >= ARCH_BTN_CHOICE_FIRST && btnIndex < ARCH_BTN_CHOICE_FIRST + ARCH_STYLES.Length)
+        {
+            WallArchitectureStyle style = ARCH_STYLES[btnIndex - ARCH_BTN_CHOICE_FIRST];
+            if (style == architectureStyle) return;
+            PlayClickBlipSound();
+            SetArchitectureStyle(style);
+            RenderEntireMaze2D();
+            return;
+        }
+        else
+        {
+            return;
+        }
+        PlayClickBlipSound();
+        RenderEntireMaze2D();
+    }
+
+    void DrawArchitectureModalOverlay2D()
+    {
+        if (!showingArchitecturePage) return;
+
+        GetArchitectureModalRect(out int mx, out int my, out int mw, out int mh);
+
+        // Drop shadow + white interior + 2px black border
+        FillRectFB(mx + 4, my + 4, mw, mh, 1);
+        FillRectFB(mx, my, mw, mh, 0);
+        FillRectFB(mx, my, mw, 2, 1);
+        FillRectFB(mx, my + mh - 2, mw, 2, 1);
+        FillRectFB(mx, my, 2, mh, 1);
+        FillRectFB(mx + mw - 2, my, 2, mh, 1);
+
+        // Pinstripe title bar
+        int titleH = 24;
+        for (int y = my + 3; y < my + titleH - 2; y += 2)
+            FillRectFB(mx + 4, y, mw - 8, 1, 1);
+        FillRectFB(mx, my + titleH, mw, 2, 1);
+        string title = "Walls";
+        int titleW = MeasureChicagoText(title);
+        int titleX = mx + (mw - titleW) / 2;
+        FillRectFB(titleX - 8, my + 3, titleW + 16, titleH - 4, 0);
+        DrawChicagoTextFB(titleX, my + (titleH - 14) / 2, title, 1);
+
+        int nameW = 0;
+        foreach (string n in ARCH_NAMES) nameW = Mathf.Max(nameW, MeasureChicagoText(n));
+        int labelX = mx + 14;
+        int noteX = labelX + 20 + nameW + 16;
+        for (int i = 0; i < ARCH_STYLES.Length; i++)
+        {
+            int ry = GetArchitectureRowY(i);
+            int textY = ry + (ARCH_ROW_H - 14) / 2;
+            bool hovered = hoveredWristButtonIndex == ARCH_BTN_CHOICE_FIRST + i;
+            DrawRadioButtonPrimitiveFB(labelX + 8, ry + ARCH_ROW_H / 2, ARCH_STYLES[i] == architectureStyle, hovered);
+            DrawChicagoTextFB(labelX + 20, textY, i < ARCH_NAMES.Length ? ARCH_NAMES[i] : ARCH_STYLES[i].ToString(), 1);
+            if (i < ARCH_NOTES.Length) DrawChicagoTextFB(noteX, textY, ARCH_NOTES[i], 1);
+        }
+
+        // Footer: Done (the default button)
+        GetWristButtonRect(ARCH_BTN_DONE, out int kx, out int ky, out int kw, out int kh);
+        FillRectFB(mx + 12, ky - 8, mw - 24, 1, 1);
+        DrawChicagoTextFB(mx + 14, ky + (kh - 14) / 2, "Same maze, new walls.", 1);
+        DrawMacRoundRectButtonFB(kx, ky, kw, kh, "Done", hoveredWristButtonIndex == ARCH_BTN_DONE);
+        FillRectFB(kx - 3, ky - 3, kw + 6, 1, 1);
+        FillRectFB(kx - 3, ky + kh + 2, kw + 6, 1, 1);
+        FillRectFB(kx - 3, ky - 3, 1, kh + 6, 1);
+        FillRectFB(kx + kw + 2, ky - 3, 1, kh + 6, 1);
+    }
+
     // 1984 Mac "disabled" look: knock out every other black pixel in a checkerboard.
     void GrayOutRectFB(int x0, int y0, int w, int h)
     {
@@ -8021,6 +8242,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         DrawStatsModalOverlay2D();
         DrawCustomModalOverlay2D();
         DrawSpaceModalOverlay2D();
+        DrawArchitectureModalOverlay2D();
 
         FlushFramebufferWithPlayerWedge();
     }
@@ -8057,7 +8279,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             }
         }
 
-        bool wedgeHidden = (mazeSolvedState && showVictoryPenguin) || showingStatsPage || showingCustomPage || showingSpacePage;
+        bool wedgeHidden = (mazeSolvedState && showVictoryPenguin) || showingStatsPage || showingCustomPage || showingSpacePage || showingArchitecturePage;
         if (!isGeneratingMaze && !wedgeHidden && OtherPlayersOnMap.Count > 0)
             DrawOtherPlayersOnMap();
         if (activePlayerHeadOrBody != null && !isGeneratingMaze && !wedgeHidden)
