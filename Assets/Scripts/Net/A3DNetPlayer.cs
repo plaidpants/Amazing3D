@@ -272,6 +272,14 @@ public class A3DNetPlayer : NetworkBehaviour {
     if (leftOn && leftPredict.Has) leftPredict.Apply(leftHand, dt);
     if (rightOn && rightPredict.Has) rightPredict.Apply(rightHand, dt);
 
+    // Everyone starts a maze on the same cell: an avatar standing in your own spot would fill
+    // your view (and cover the wrist map). Hide it while it's that close.
+    Camera cam = Camera.main;
+    if (cam != null) {
+      Vector3 d = head.position - cam.transform.position;
+      if (Mathf.Abs(d.y) < 1.2f && new Vector2(d.x, d.z).sqrMagnitude < .5f * .5f) { Show(false); return; }
+    }
+
     Show(true);
     handParts[0].enabled = vr && leftOn;
     handParts[1].enabled = vr && rightOn;
