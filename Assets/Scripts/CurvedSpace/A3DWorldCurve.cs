@@ -1,4 +1,4 @@
-// Amazing3D "curved space" (experimental). Bends the flat maze onto a cylinder or sphere centred on
+// Amazing3D "curved space" (experimental). Bends the flat maze onto a cylinder, sphere or torus centred on
 // the player, so the far parts of the maze rise up into view (the "Inception" fold).
 //
 // Rendering only: shaders that include A3DWorldCurve.cginc (Dither 3D/Opaque, the portal masks,
@@ -6,23 +6,39 @@
 // and the sun all stay in the flat maze, and the custom sun shadows are looked up at the flat
 // position, so shadows stay glued to the bent geometry without the sun ever moving.
 //
-// Settings live on AmazingMazeBuilder3D (Curved Space header) so they are saved with the scene;
-// the builder adds this component at runtime and it pushes the shader globals every frame.
+// Settings live on AmazingMazeBuilder3D (Curved Space header) and on the wrist map's Space page
+// (globe button); the builder adds this component at runtime and it pushes the shader globals every frame.
 using System.Collections.Generic;
 using UnityEngine;
 
 [DefaultExecutionOrder(1000)] // after the player and rig have moved this frame
 public class A3DWorldCurve : MonoBehaviour
 {
+    // Values are kept stable for saved scenes (2 was the old east-west cylinder).
     public enum CurveMode
     {
-        Off = 0,
-        CylinderNorthSouth = 1, // axis runs east-west; the maze curls up ahead and behind (north/south)
-        CylinderEastWest = 2,   // axis runs north-south; the maze curls up left and right (east/west)
-        Sphere = 3,             // curls up in every direction, like standing inside a ball
+        Off = 0,      // flat
+        Cylinder = 1, // curls up one way (north-south, or east-west with the axis setting)
+        Sphere = 3,   // curls up in every direction, like standing inside a ball
+        Torus = 4,    // inside the rim of a ring: curls up along the ring and, more tightly, across it
+    }
+
+    public static readonly CurveMode[] CycleOrder = { CurveMode.Off, CurveMode.Cylinder, CurveMode.Sphere, CurveMode.Torus };
+
+    // Chord error allowed between grid cuts (metres). The breadcrumbs sit 8 mm above the floor.
+    const float ChordTolerance = 0.003f;
+
+    // Grid step that keeps the floor within ChordTolerance of the true curve at this radius,
+    // snapped to a whole fraction of the cell so cuts land on cell edges.
+    public static float TessellationStepFor(float radius, float cellSize)
+    {
+        float ideal = Mathf.Sqrt(8f * Mathf.Max(2f, Mathf.Abs(radius)) * ChordTolerance);
+        int n = Mathf.Clamp(Mathf.CeilToInt(cellSize / ideal), 2, 8);
+        return cellSize / n;
     }
 
     static readonly int ID_Params = Shader.PropertyToID("_A3DCurveParams");
+    static readonly int ID_Params2 = Shader.PropertyToID("_A3DCurveParams2");
     static readonly int ID_Center = Shader.PropertyToID("_A3DCurveCenter");
     const float CullExtent = 5000f;
 
@@ -72,7 +88,9 @@ public class A3DWorldCurve : MonoBehaviour
 
             float radius = Mathf.Max(2f, Mathf.Abs(builder.curvedSpaceRadius)) * (builder.curvedSpaceBendDown ? -1f : 1f);
             float maxBend = Mathf.Clamp(builder.curvedSpaceMaxBendDegrees, 10f, 175f) * Mathf.Deg2Rad;
-            Shader.SetGlobalVector(ID_Params, new Vector4((float)mode, radius, smoothedGroundY, maxBend));
+            float tube = radius * Mathf.Clamp(builder.curvedSpaceTorusTubeRatio, 0.1f, 1f);
+            Shader.SetGlobalVector(ID_Params, new Vector4(ShaderModeCode(mode, builder.curvedSpaceAxisEastWest), radius, smoothedGroundY, maxBend));
+            Shader.SetGlobalVector(ID_Params2, new Vector4(tube, 0f, 0f, 0f));
             Shader.SetGlobalVector(ID_Center, new Vector4(head.x, head.y, head.z, 0f));
         }
 
@@ -82,6 +100,19 @@ public class A3DWorldCurve : MonoBehaviour
         CurveMode cullMode = IsActive ? mode : CurveMode.Off;
         if (cullMode != appliedCullMode || root != appliedCullRoot)
             RefreshCullingBounds();
+    }
+
+    // Shader mode code, see A3DWorldCurve.cginc
+    static float ShaderModeCode(CurveMode mode, bool eastWest)
+    {
+        switch (mode)
+        {
+            case CurveMode.Cylinder: return eastWest ? 2f : 1f;
+            case CurveMode.Sphere: return 3f;
+            case CurveMode.Torus: return eastWest ? 5f : 4f;
+            case (CurveMode)2: return 2f; // old east-west cylinder value from a saved scene
+            default: return 0f;
+        }
     }
 
     // Call after the maze is (re)built so new renderers get the right bounds.

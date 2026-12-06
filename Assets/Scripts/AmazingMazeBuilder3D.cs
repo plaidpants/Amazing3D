@@ -85,8 +85,12 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     bool UseUnityShadows => enableShadows && !enableNonEuclideanShadows;
 
     [Header("Curved Space (experimental: bends the view, not the gameplay)")]
-    [Tooltip("Bends the picture of the maze around the player so far-away parts rise up into view. Movement, collisions, teleport and the sun stay flat. Desktop keys: C cycles the mode, - / = shrink or grow the radius, B flips bend up / bend down.")]
-    public A3DWorldCurve.CurveMode curvedSpaceMode = A3DWorldCurve.CurveMode.CylinderNorthSouth;
+    [Tooltip("Bends the picture of the maze around the player so far-away parts rise up into view. Movement, collisions, teleport and the sun stay flat. In game: the globe button on the map opens the Space page. Desktop keys: C cycles the shape, X flips the axis, - / = shrink or grow the radius, B flips bend up / bend down. Choices made in game are remembered (PlayerPrefs) and override these at startup.")]
+    public A3DWorldCurve.CurveMode curvedSpaceMode = A3DWorldCurve.CurveMode.Cylinder;
+    [Tooltip("Cylinder and torus: off = the maze curls up ahead and behind (north-south), on = left and right (east-west).")]
+    public bool curvedSpaceAxisEastWest = false;
+    [Tooltip("Torus only: tube radius as a fraction of the main radius. Smaller curls up more tightly across the ring.")]
+    [Range(0.1f, 1f)] public float curvedSpaceTorusTubeRatio = 0.5f;
     [Tooltip("Radius of the cylinder or sphere in metres. Smaller bends harder (a cell is 3 m; half a turn takes pi x radius).")]
     public float curvedSpaceRadius = 25f;
     [Tooltip("Off: the maze curls up around you (Inception). On: it falls away like a tiny planet.")]
@@ -96,6 +100,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     public Transform MazeRootTransform => mazeRoot != null ? mazeRoot.transform : null;
     private A3DWorldCurve worldCurve;
+    private float builtCurveTessStep = 0f; // grid step the current maze meshes were cut at for curved space (0 = not cut)
+    private bool showingSpacePage = false;
 
     [Header("2D Map Display Settings")]
     public bool showDesktopHudMap = true;
@@ -196,7 +202,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     // Right-hand Ray Interactor for pointing at the Left Wrist Map Tablet buttons
     private List<MonoBehaviour> rightInteractionRays = new List<MonoBehaviour>();
-    private int hoveredWristButtonIndex = -1; // -1 = none, 0 = Level down arrow, 1 = Level up arrow, 2 = Custom..., 4 = New Game / Next Level, 5 = Solution / Replay, 6 = Trophy, 7 = Toggle Penguin, 8..10 = Stats Modal, 12..17 and 40+ = Custom page
+    private int hoveredWristButtonIndex = -1; // -1 = none, 0 = Level down arrow, 1 = Level up arrow, 2 = Custom..., 4 = New Game / Next Level, 5 = Solution / Replay, 6 = Trophy, 7 = Toggle Penguin, 8..10 = Stats Modal, 12..17 and 40+ = Custom page, 18 = Space (globe), 19 = Space Done, 100+ = Space page choices
 
     // Timer, Statistics, Solution Preview, Ambient Wind & Fireworks
     private const int TOP_BAR_HEIGHT = 36;
@@ -463,6 +469,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
         EnsureDither3DMaterials();
         EnsureWorldCurve();
+        LoadCurvedSpaceSettings();
         LoadPersistentStats();
         LoadCustomSettings();
         skillLevel = Mathf.Clamp(PlayerPrefs.GetInt(PREFS_PREFIX + "LastLevel", skillLevel), 0, LastLevelIndex);
@@ -882,6 +889,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         showingStatsPage = false;
         confirmingStatsReset = false;
         showingCustomPage = false;
+        showingSpacePage = false;
         isShowingSolution = false;
         solutionTimerRemaining = 0f;
         activeSolutionNodes.Clear();
@@ -1246,6 +1254,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
         GameObject previousRoot = mazeRoot;
         mazeRoot = new GameObject("MazeGeometryRoot");
+        builtCurveTessStep = 0f;
         if (asyncHiddenBuild)
         {
             // Build invisibly; old maze stays visible until the swap
@@ -1354,8 +1363,88 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         yield return CombineStaticMazeMeshesRoutine(combineUnits);
         ApplyBridgeInteriorShadowFlags();
         RegisterSingleCombinedTeleportationArea();
+        yield return TessellateMazeForCurvedSpaceRoutine();
         RegisterNonEuclideanShadowCasters();
         if (worldCurve != null) worldCurve.RefreshCullingBounds();
+    }
+
+    // Curved space bends meshes only at their vertices, so cut the maze along a world grid fine enough
+    // for the current radius (see A3DCurveTessellator). Skipped while flat; finer cuts are added in place
+    // if the curve is later made tighter.
+    IEnumerator TessellateMazeForCurvedSpaceRoutine()
+    {
+        if (mazeRoot == null || curvedSpaceMode == A3DWorldCurve.CurveMode.Off) yield break;
+        float step = A3DWorldCurve.TessellationStepFor(curvedSpaceRadius, cellSize);
+        if (builtCurveTessStep > 0f && builtCurveTessStep <= step + 1e-4f) yield break;
+
+        MeshFilter[] filters = mazeRoot.GetComponentsInChildren<MeshFilter>(true);
+        var users = new Dictionary<Mesh, int>();
+        foreach (MeshFilter f in filters)
+            if (f != null && f.sharedMesh != null) users[f.sharedMesh] = (users.TryGetValue(f.sharedMesh, out int u) ? u : 0) + 1;
+        foreach (MeshCollider mc in mazeRoot.GetComponentsInChildren<MeshCollider>(true))
+            if (mc != null && mc.sharedMesh != null) users[mc.sharedMesh] = (users.TryGetValue(mc.sharedMesh, out int u) ? u : 0) + 1000;
+
+        int cutCount = 0;
+        for (int i = 0; i < filters.Length; i++)
+        {
+            if ((i & 15) == 0 && BuildBudgetExceeded())
+            {
+                OnBuildYield();
+                yield return null;
+                buildFrameStopwatch.Restart();
+            }
+            MeshFilter mf = filters[i];
+            if (mf == null || mf.sharedMesh == null) continue;
+            MeshRenderer mr = mf.GetComponent<MeshRenderer>();
+            if (mr == null) continue;
+            if (!A3DCurveTessellator.NeedsCut(A3DWorldCurve.FlatWorldBounds(mr), step)) continue;
+
+            Mesh old = mf.sharedMesh;
+            Mesh cut = A3DCurveTessellator.Cut(old, mf.transform.localToWorldMatrix, step);
+            if (cut == null) continue;
+            mf.sharedMesh = cut;
+            cutCount++;
+
+            string n = old.name;
+            bool runtimeMesh = n.EndsWith("(Clone)", StringComparison.Ordinal) || n.EndsWith("_Mesh", StringComparison.Ordinal) ||
+                               n.EndsWith("_Curved", StringComparison.Ordinal) || n.StartsWith("CombinedMesh", StringComparison.Ordinal);
+            if (runtimeMesh && users.TryGetValue(old, out int count) && count == 1) Destroy(old);
+        }
+        builtCurveTessStep = step;
+        if (nonEuclideanShadowPass != null) nonEuclideanShadowPass.MarkDirty();
+        Debug.Log($"[CurvedSpace] cut {cutCount} maze meshes on a {step:0.##} m grid");
+    }
+
+    // Applies a curved-space change made in game: remembers it and cuts the maze finer if needed.
+    void OnCurvedSpaceChanged()
+    {
+        SaveCurvedSpaceSettings();
+        if (!isGeneratingMaze) RunEnumeratorToCompletion(TessellateMazeForCurvedSpaceRoutine());
+        if (worldCurve != null) worldCurve.RefreshCullingBounds();
+        Debug.Log($"[CurvedSpace] {curvedSpaceMode}{(curvedSpaceAxisEastWest ? " E-W" : " N-S")}, radius {curvedSpaceRadius:0.#} m, bend {(curvedSpaceBendDown ? "down" : "up")}, wrap {curvedSpaceMaxBendDegrees:0} deg");
+    }
+
+    void LoadCurvedSpaceSettings()
+    {
+        string k = PREFS_PREFIX + "Curve_";
+        if (!PlayerPrefs.HasKey(k + "mode")) return;
+        int m = PlayerPrefs.GetInt(k + "mode", (int)curvedSpaceMode);
+        curvedSpaceMode = Array.IndexOf(A3DWorldCurve.CycleOrder, (A3DWorldCurve.CurveMode)m) >= 0 ? (A3DWorldCurve.CurveMode)m : A3DWorldCurve.CurveMode.Cylinder;
+        curvedSpaceRadius = Mathf.Clamp(PlayerPrefs.GetFloat(k + "radius", curvedSpaceRadius), 5f, 500f);
+        curvedSpaceMaxBendDegrees = Mathf.Clamp(PlayerPrefs.GetFloat(k + "wrap", curvedSpaceMaxBendDegrees), 10f, 175f);
+        curvedSpaceBendDown = PlayerPrefs.GetInt(k + "down", curvedSpaceBendDown ? 1 : 0) != 0;
+        curvedSpaceAxisEastWest = PlayerPrefs.GetInt(k + "ew", curvedSpaceAxisEastWest ? 1 : 0) != 0;
+    }
+
+    void SaveCurvedSpaceSettings()
+    {
+        string k = PREFS_PREFIX + "Curve_";
+        PlayerPrefs.SetInt(k + "mode", (int)curvedSpaceMode);
+        PlayerPrefs.SetFloat(k + "radius", curvedSpaceRadius);
+        PlayerPrefs.SetFloat(k + "wrap", curvedSpaceMaxBendDegrees);
+        PlayerPrefs.SetInt(k + "down", curvedSpaceBendDown ? 1 : 0);
+        PlayerPrefs.SetInt(k + "ew", curvedSpaceAxisEastWest ? 1 : 0);
+        PlayerPrefs.Save();
     }
 
     void EnsureWorldCurve()
@@ -1370,14 +1459,19 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         bool changed = false;
         if (DesktopInput.KeyDown(KeyCode.C))
         {
-            curvedSpaceMode = (A3DWorldCurve.CurveMode)(((int)curvedSpaceMode + 1) % 4);
+            int idx = Array.IndexOf(A3DWorldCurve.CycleOrder, curvedSpaceMode);
+            curvedSpaceMode = A3DWorldCurve.CycleOrder[(idx + 1) % A3DWorldCurve.CycleOrder.Length];
             changed = true;
         }
+        if (DesktopInput.KeyDown(KeyCode.X)) { curvedSpaceAxisEastWest = !curvedSpaceAxisEastWest; changed = true; }
         if (DesktopInput.KeyDown(KeyCode.Minus)) { curvedSpaceRadius = Mathf.Max(5f, Mathf.Abs(curvedSpaceRadius) / 1.25f); changed = true; }
         if (DesktopInput.KeyDown(KeyCode.Equals)) { curvedSpaceRadius = Mathf.Min(500f, Mathf.Abs(curvedSpaceRadius) * 1.25f); changed = true; }
         if (DesktopInput.KeyDown(KeyCode.B)) { curvedSpaceBendDown = !curvedSpaceBendDown; changed = true; }
         if (changed)
-            Debug.Log($"[CurvedSpace] mode {curvedSpaceMode}, radius {curvedSpaceRadius:0.#} m, bend {(curvedSpaceBendDown ? "down" : "up")}, max {curvedSpaceMaxBendDegrees:0} deg");
+        {
+            OnCurvedSpaceChanged();
+            RenderEntireMaze2D();
+        }
     }
 
     void BuildSingleMazeCell(int r, int c, bool insideGrid)
@@ -5871,6 +5965,22 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             }
             y0 = by;
         }
+        else if (btnIndex == SPACE_BTN_OPEN)
+        {
+            // Top bar, left of the trophy: globe icon that opens the Space page
+            w = 24;
+            h = 24;
+            x0 = fbWidth - 58;
+            y0 = (TOP_BAR_HEIGHT - h) / 2;
+        }
+        else if (btnIndex == SPACE_BTN_DONE)
+        {
+            GetSpaceModalRect(out int mx, out int my, out int mw, out int mh);
+            h = 26;
+            w = 84;
+            y0 = my + mh - h - 10;
+            x0 = mx + mw - 14 - w;
+        }
         else if (btnIndex == 12 || btnIndex == 13)
         {
             // Custom page footer: Cancel (12) and Create (13)
@@ -5889,6 +5999,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     int HitTestWristButton(int fbX, int fbY)
     {
         if (showingCustomPage) return HitTestCustomPage(fbX, fbY);
+        if (showingSpacePage) return HitTestSpacePage(fbX, fbY);
         if (showingStatsPage)
         {
             for (int i = 8; i <= 9; i++)
@@ -5907,6 +6018,11 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         GetWristButtonRect(6, out int tx, out int ty, out int tw, out int th);
         if (fbX >= tx && fbX < tx + tw && fbY >= ty && fbY < ty + th)
             return 6;
+
+        // Globe button (Space page), left of the trophy
+        GetWristButtonRect(SPACE_BTN_OPEN, out int gx, out int gy, out int gw, out int gh);
+        if (fbX >= gx && fbX < gx + gw && fbY >= gy && fbY < gy + gh)
+            return SPACE_BTN_OPEN;
 
         // Post-win tap on maze area toggles victory penguin visibility
         if (mazeSolvedState && fbY >= TOP_BAR_HEIGHT && fbY < fbHeight - BOT_BAR_HEIGHT)
@@ -5932,6 +6048,11 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         if (showingCustomPage)
         {
             ExecuteCustomPageAction(btnIndex);
+            return;
+        }
+        if (showingSpacePage)
+        {
+            ExecuteSpacePageAction(btnIndex);
             return;
         }
         if (showingStatsPage)
@@ -5978,6 +6099,10 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             // the same level (or custom settings) again with a new maze.
             if (mazeSolvedState) ReplayMaze();
             else ToggleSolutionDisplay();
+        }
+        else if (btnIndex == SPACE_BTN_OPEN)
+        {
+            OpenSpacePage();
         }
         else if (btnIndex == 6)
         {
@@ -6981,7 +7106,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                 : string.Format("Time: {0}    {1} Solves: {2}    Best: {3}", FormatTimeMMSS(currentMazeElapsedSeconds), lvName, solves, FormatTimeMMSS(best));
 
         int textW = MeasureChicagoText(statusText);
-        int startX = Mathf.Max(8, (fbWidth - 32 - textW) / 2);
+        int startX = Mathf.Max(8, (fbWidth - 60 - textW) / 2);
         int startY = (TOP_BAR_HEIGHT - 14) / 2;
 
         if (mazeSolvedState)
@@ -7009,6 +7134,24 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             for (int c = 0; c < 14; c++)
             {
                 if (row[c] == '#') SetPixelFB(ix + c, iy + r, fg);
+            }
+        }
+
+        // Globe icon button (Space page)
+        GetWristButtonRect(SPACE_BTN_OPEN, out int gx, out int gy, out int gw, out int gh);
+        bool globeInvert = (hoveredWristButtonIndex == SPACE_BTN_OPEN) || showingSpacePage;
+        byte gfg = (byte)(mazeSolvedState ? (globeInvert ? 1 : 0) : (globeInvert ? 0 : 1));
+        byte gbg = (byte)(gfg == 1 ? 0 : 1);
+        FillRectFB(gx, gy, gw, gh, gfg);
+        FillRectFB(gx + 2, gy + 2, gw - 4, gh - 4, gbg);
+        int gix = gx + (gw - 14) / 2;
+        int giy = gy + (gh - 14) / 2;
+        for (int r = 0; r < 14; r++)
+        {
+            string row = GLOBE_ICON_14X14[r];
+            for (int c = 0; c < 14; c++)
+            {
+                if (row[c] == '#') SetPixelFB(gix + c, giy + r, gfg);
             }
         }
     }
@@ -7441,6 +7584,212 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         RenderEntireMaze2D();
     }
 
+    /* ============================================================================
+     * SPACE PAGE (wrist map): curved-space view settings, applied live.
+     * Opened by the globe button in the top bar. Choices are remembered (PlayerPrefs).
+     * ============================================================================ */
+    private const int SPACE_BTN_OPEN = 18;
+    private const int SPACE_BTN_DONE = 19;
+    private const int SPACE_BTN_CHOICE_FIRST = 100; // 100 + row * 8 + option
+    private const int SPACE_ROW_H = 26;
+    private static readonly string[] SPACE_LABELS = { "Shape", "Curve", "Wrap angle", "Bend", "Axis" };
+    private static readonly string[][] SPACE_OPTIONS =
+    {
+        new[] { "Flat", "Cylinder", "Sphere", "Torus" },
+        new[] { "Slight", "Gentle", "Medium", "Strong", "Wild" },
+        new[] { "90", "120", "150", "175" },
+        new[] { "Up", "Down" },
+        new[] { "N-S", "E-W" },
+    };
+    private static readonly float[] SPACE_RADIUS_PRESETS = { 60f, 40f, 25f, 15f, 10f };
+    private static readonly float[] SPACE_WRAP_PRESETS = { 90f, 120f, 150f, 175f };
+
+    private static readonly string[] GLOBE_ICON_14X14 = new string[]
+    {
+        "....######....",
+        "..##..##..##..",
+        ".#...#..#...#.",
+        ".#..#....#..#.",
+        "#...#....#...#",
+        "#..#......#..#",
+        "##############",
+        "#..#......#..#",
+        "#...#....#...#",
+        ".#..#....#..#.",
+        ".#...#..#...#.",
+        "..##..##..##..",
+        "....######....",
+        "..............",
+    };
+
+    static int NearestPreset(float[] presets, float value)
+    {
+        int best = 0;
+        for (int i = 1; i < presets.Length; i++)
+            if (Mathf.Abs(presets[i] - value) < Mathf.Abs(presets[best] - value)) best = i;
+        return best;
+    }
+
+    int GetSpaceChoice(int row)
+    {
+        switch (row)
+        {
+            case 0: return Mathf.Max(0, Array.IndexOf(A3DWorldCurve.CycleOrder, curvedSpaceMode));
+            case 1: return NearestPreset(SPACE_RADIUS_PRESETS, Mathf.Abs(curvedSpaceRadius));
+            case 2: return NearestPreset(SPACE_WRAP_PRESETS, curvedSpaceMaxBendDegrees);
+            case 3: return curvedSpaceBendDown ? 1 : 0;
+            default: return curvedSpaceAxisEastWest ? 1 : 0;
+        }
+    }
+
+    void SetSpaceChoice(int row, int opt)
+    {
+        switch (row)
+        {
+            case 0: curvedSpaceMode = A3DWorldCurve.CycleOrder[opt]; break;
+            case 1: curvedSpaceRadius = SPACE_RADIUS_PRESETS[opt]; break;
+            case 2: curvedSpaceMaxBendDegrees = SPACE_WRAP_PRESETS[opt]; break;
+            case 3: curvedSpaceBendDown = opt == 1; break;
+            default: curvedSpaceAxisEastWest = opt == 1; break;
+        }
+    }
+
+    // Curve settings mean nothing while flat; the axis only applies to the cylinder and torus
+    bool SpaceChoiceEnabled(int row)
+    {
+        if (row == 0) return true;
+        if (curvedSpaceMode == A3DWorldCurve.CurveMode.Off) return false;
+        if (row == 4) return curvedSpaceMode != A3DWorldCurve.CurveMode.Sphere;
+        return true;
+    }
+
+    void GetSpaceModalRect(out int x0, out int y0, out int w, out int h)
+    {
+        w = Mathf.Min(468, fbWidth - 12);
+        h = Mathf.Min(24 + 12 + SPACE_LABELS.Length * SPACE_ROW_H + 12 + 46, fbHeight - 16);
+        x0 = (fbWidth - w) / 2;
+        y0 = (fbHeight - h) / 2;
+    }
+
+    void GetSpaceRowLayout(int row, out int labelX, out int optX0, out int pitch, out int rowY)
+    {
+        GetSpaceModalRect(out int mx, out int my, out int mw, out int mh);
+        int labelW = 0;
+        foreach (string l in SPACE_LABELS) labelW = Mathf.Max(labelW, MeasureChicagoText(l));
+        labelX = mx + 14;
+        optX0 = labelX + labelW + 12;
+        pitch = Mathf.Max(40, (mx + mw - 10 - optX0) / SPACE_OPTIONS[row].Length);
+        rowY = my + 24 + 12 + row * SPACE_ROW_H;
+    }
+
+    void OpenSpacePage()
+    {
+        showingStatsPage = false;
+        confirmingStatsReset = false;
+        showingCustomPage = false;
+        showingSpacePage = true;
+        PlayClickBlipSound();
+        RenderEntireMaze2D();
+    }
+
+    int HitTestSpacePage(int fbX, int fbY)
+    {
+        GetWristButtonRect(SPACE_BTN_DONE, out int dx, out int dy, out int dw, out int dh);
+        if (fbX >= dx && fbX < dx + dw && fbY >= dy && fbY < dy + dh) return SPACE_BTN_DONE;
+
+        for (int row = 0; row < SPACE_OPTIONS.Length; row++)
+        {
+            GetSpaceRowLayout(row, out _, out int optX0, out int pitch, out int ry);
+            if (fbY < ry || fbY >= ry + SPACE_ROW_H || fbX < optX0) continue;
+            int opt = (fbX - optX0) / pitch;
+            if (opt < SPACE_OPTIONS[row].Length && SpaceChoiceEnabled(row))
+                return SPACE_BTN_CHOICE_FIRST + row * 8 + opt;
+            return -1;
+        }
+
+        GetSpaceModalRect(out int mx, out int my, out int mw, out int mh);
+        if (fbX < mx || fbX >= mx + mw || fbY < my || fbY >= my + mh)
+            return SPACE_BTN_DONE; // click outside closes
+        return -1;
+    }
+
+    void ExecuteSpacePageAction(int btnIndex)
+    {
+        if (btnIndex == SPACE_BTN_DONE)
+        {
+            showingSpacePage = false;
+        }
+        else if (btnIndex >= SPACE_BTN_CHOICE_FIRST)
+        {
+            int row = (btnIndex - SPACE_BTN_CHOICE_FIRST) / 8;
+            int opt = (btnIndex - SPACE_BTN_CHOICE_FIRST) % 8;
+            if (row >= SPACE_OPTIONS.Length || opt >= SPACE_OPTIONS[row].Length || !SpaceChoiceEnabled(row)) return;
+            if (GetSpaceChoice(row) == opt) return;
+            SetSpaceChoice(row, opt);
+            OnCurvedSpaceChanged();
+        }
+        else
+        {
+            return;
+        }
+        PlayClickBlipSound();
+        RenderEntireMaze2D();
+    }
+
+    void DrawSpaceModalOverlay2D()
+    {
+        if (!showingSpacePage) return;
+
+        GetSpaceModalRect(out int mx, out int my, out int mw, out int mh);
+
+        // Drop shadow + white interior + 2px black border
+        FillRectFB(mx + 4, my + 4, mw, mh, 1);
+        FillRectFB(mx, my, mw, mh, 0);
+        FillRectFB(mx, my, mw, 2, 1);
+        FillRectFB(mx, my + mh - 2, mw, 2, 1);
+        FillRectFB(mx, my, 2, mh, 1);
+        FillRectFB(mx + mw - 2, my, 2, mh, 1);
+
+        // Pinstripe title bar
+        int titleH = 24;
+        for (int y = my + 3; y < my + titleH - 2; y += 2)
+            FillRectFB(mx + 4, y, mw - 8, 1, 1);
+        FillRectFB(mx, my + titleH, mw, 2, 1);
+        string title = "Space";
+        int titleW = MeasureChicagoText(title);
+        int titleX = mx + (mw - titleW) / 2;
+        FillRectFB(titleX - 8, my + 3, titleW + 16, titleH - 4, 0);
+        DrawChicagoTextFB(titleX, my + (titleH - 14) / 2, title, 1);
+
+        for (int row = 0; row < SPACE_OPTIONS.Length; row++)
+        {
+            GetSpaceRowLayout(row, out int labelX, out int optX0, out int pitch, out int ry);
+            int textY = ry + (SPACE_ROW_H - 14) / 2;
+            bool enabled = SpaceChoiceEnabled(row);
+            int picked = GetSpaceChoice(row);
+            DrawChicagoTextFB(labelX, textY, SPACE_LABELS[row], 1);
+            string[] opts = SPACE_OPTIONS[row];
+            for (int o = 0; o < opts.Length; o++)
+            {
+                int ox = optX0 + o * pitch;
+                bool hovered = enabled && hoveredWristButtonIndex == SPACE_BTN_CHOICE_FIRST + row * 8 + o;
+                DrawRadioButtonPrimitiveFB(ox + 8, ry + SPACE_ROW_H / 2, o == picked, hovered);
+                DrawChicagoTextFB(ox + 20, textY, opts[o], 1);
+            }
+            if (!enabled) GrayOutRectFB(labelX, ry, mx + mw - 10 - labelX, SPACE_ROW_H);
+        }
+
+        // Footer: Done (the default button)
+        GetWristButtonRect(SPACE_BTN_DONE, out int kx, out int ky, out int kw, out int kh);
+        FillRectFB(mx + 12, ky - 8, mw - 24, 1, 1);
+        DrawChicagoTextFB(mx + 14, ky + (kh - 14) / 2, "Only the view bends.", 1);
+        DrawMacRoundRectButtonFB(kx, ky, kw, kh, "Done", hoveredWristButtonIndex == SPACE_BTN_DONE);
+        FillRectFB(kx - 3, ky - 3, kw + 6, 1, 1);
+        FillRectFB(kx - 3, ky + kh + 2, kw + 6, 1, 1);
+        FillRectFB(kx - 3, ky - 3, 1, kh + 6, 1);
+        FillRectFB(kx + kw + 2, ky - 3, 1, kh + 6, 1);
+    }
+
     // 1984 Mac "disabled" look: knock out every other black pixel in a checkerboard.
     void GrayOutRectFB(int x0, int y0, int w, int h)
     {
@@ -7544,6 +7893,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         DrawBottomButtonsBar2D();
         DrawStatsModalOverlay2D();
         DrawCustomModalOverlay2D();
+        DrawSpaceModalOverlay2D();
 
         FlushFramebufferWithPlayerWedge();
     }
@@ -7580,7 +7930,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             }
         }
 
-        bool wedgeHidden = (mazeSolvedState && showVictoryPenguin) || showingStatsPage || showingCustomPage;
+        bool wedgeHidden = (mazeSolvedState && showVictoryPenguin) || showingStatsPage || showingCustomPage || showingSpacePage;
         if (activePlayerHeadOrBody != null && !isGeneratingMaze && !wedgeHidden)
         {
             Vector3 wp = activePlayerHeadOrBody.position;
@@ -7962,6 +8312,7 @@ public static class DesktopInput
             case KeyCode.R: return UnityEngine.InputSystem.Key.R;
             case KeyCode.C: return UnityEngine.InputSystem.Key.C;
             case KeyCode.B: return UnityEngine.InputSystem.Key.B;
+            case KeyCode.X: return UnityEngine.InputSystem.Key.X;
             case KeyCode.Minus: return UnityEngine.InputSystem.Key.Minus;
             case KeyCode.Equals: return UnityEngine.InputSystem.Key.Equals;
             default: return UnityEngine.InputSystem.Key.None;
