@@ -914,6 +914,18 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     // decides what happens (celebration only for the winner), false = celebrate here as usual.
     public static Func<float, bool> NetFinishReport;
 
+    // Set by the network session: called when a maze has been built (before it rises); true = hold
+    // until NetGo(seed) (every player has built it), so the race starts together.
+    public static Func<int, bool> NetMazeBuilt;
+    public const float NetHoldMaxSeconds = 20f;
+    private int netGoSeed;
+
+    // Network: the host says everyone has built maze <seed> (or stop waiting for it).
+    public void NetGo(int seed)
+    {
+        netGoSeed = seed;
+    }
+
     private Color? raceWinnerColor;
     private bool soloRecordActive;
     private float soloRecordNew, soloRecordOld;
@@ -1284,6 +1296,25 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         lastProgressPanelFlushTime = -1f;
         OnBuildYield();
         yield return null;
+
+        // ---- Multiplayer: hold here (new maze still hidden) until every player has built it ----
+        // The host says go once all are ready (or after a timeout), so everyone's maze rises together
+        // and the race starts fair however long each device took to build.
+        if (NetMazeBuilt != null && NetMazeBuilt(seed))
+        {
+            mazeBuildStatusText = "Waiting for other players...";
+            lastProgressPanelFlushTime = -1f;
+            float holdStart = Time.unscaledTime;
+            while (netGoSeed != seed && !pendingNetworkMaze.HasValue && Time.unscaledTime - holdStart < NetHoldMaxSeconds)
+            {
+                OnBuildYield();
+                yield return null;
+            }
+            if (netGoSeed != seed && !pendingNetworkMaze.HasValue) Debug.Log("[AmazingMaze] no go from the host after " + NetHoldMaxSeconds + " s: starting anyway");
+            mazeBuildStatusText = "Go!";
+            lastProgressPanelFlushTime = -1f;
+            OnBuildYield();
+        }
 
         // ---- 3. Swap: old maze sinks, player moves to start, new maze rises ----
         GameObject oldRoot = pendingOldMazeRoot;

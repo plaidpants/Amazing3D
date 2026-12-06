@@ -30,6 +30,10 @@
 // time since it sent the maze to everyone. A player alone in a session plays single player: the
 // board then only shows when they beat the level's best time.
 //
+// Start hold: after building a new maze, each player waits (maze still sunk, "Waiting for other
+// players...") and tells the host (A3DMazeReadyMsg). When every player is ready, or after 15 s,
+// the host sends A3DGoMsg: all the mazes rise together and the shared race clock starts.
+//
 // Desktop: M turns multiplayer on / off (remembered); the status shows bottom-left.
 
 using System.Collections.Generic;
@@ -58,6 +62,16 @@ public struct A3DMazeMsg : NetworkMessage {
 public struct A3DFinishMsg : NetworkMessage {
   public int seed;
   public float seconds;
+}
+
+// player -> host: I've built maze <seed> and I'm holding at the start
+public struct A3DMazeReadyMsg : NetworkMessage {
+  public int seed;
+}
+
+// host -> players: everyone has built maze <seed>: go (the race clock starts now)
+public struct A3DGoMsg : NetworkMessage {
+  public int seed;
 }
 
 // host -> players: the finishers of maze <seed> in order. newest = index of the finisher just
@@ -134,6 +148,7 @@ public class A3DNetSession : MonoBehaviour {
   void Start() {
     AmazingMazeBuilder3D.NetMazeRequest = OnLocalMazeRequest;
     AmazingMazeBuilder3D.NetFinishReport = OnLocalFinish;
+    AmazingMazeBuilder3D.NetMazeBuilt = OnLocalMazeBuilt;
     board = A3DTrophyBoard.Create();
     Debug.Log("[A3DNetSession] multiplayer " + (On ? "on" : "off") + ", xr=" + UnityEngine.XR.XRSettings.isDeviceActive +
               ", platform=" + Application.platform);
@@ -145,6 +160,8 @@ public class A3DNetSession : MonoBehaviour {
       AmazingMazeBuilder3D.NetMazeRequest = null;
     if (AmazingMazeBuilder3D.NetFinishReport == (System.Func<float, bool>)OnLocalFinish)
       AmazingMazeBuilder3D.NetFinishReport = null;
+    if (AmazingMazeBuilder3D.NetMazeBuilt == (System.Func<int, bool>)OnLocalMazeBuilt)
+      AmazingMazeBuilder3D.NetMazeBuilt = null;
   }
 
   public static void SetOn(bool on) {
@@ -334,6 +351,7 @@ public class A3DNetSession : MonoBehaviour {
 
   void StopAll() {
     CancelInvoke();
+    ReleaseHold();
     State was = state;
     SetState(State.Off); // before stopping, so the disconnect callback doesn't restart the search
     if (manager != null) {
@@ -351,6 +369,7 @@ public class A3DNetSession : MonoBehaviour {
   public void OnClientConnectionLost() {
     if (state != State.Client) return;
     Debug.Log("[A3DNetSession] lost the host: searching again");
+    ReleaseHold();
     SetState(State.Searching);
     Invoke(nameof(StartLocal), .3f + Random.Range(0f, 1.5f));
   }
@@ -382,7 +401,7 @@ public class A3DNetSession : MonoBehaviour {
       seed = AmazingMazeData.NewSeed()
     };
     Debug.Log("[A3DNetSession] new maze for everyone: " + (m.custom ? "custom " + m.rows + "x" + m.cols : "level " + (m.level + 1)) + ", seed " + m.seed);
-    StartServerRace(m.seed); // a new race
+    StartServerRace(m.seed, false); // a new race: the clock starts when everyone has built it
     NetworkServer.SendToAll(m); // (the host's own player gets it too)
   }
 
@@ -395,10 +414,69 @@ public class A3DNetSession : MonoBehaviour {
   double serverRaceStart; // host NetworkTime when this maze was sent to everyone: the shared race clock
   readonly List<Finisher> serverFinishers = new List<Finisher>();
 
-  void StartServerRace(int seed) {
+  // started = the clock runs now (hosting a maze already on screen); otherwise it starts at go
+  void StartServerRace(int seed, bool started = true) {
+    CancelInvoke(nameof(ForceGo));
     serverRaceSeed = seed;
     serverRaceStart = NetworkTime.time;
     serverFinishers.Clear();
+    serverReady.Clear();
+    serverGoSent = started;
+    if (!started) Invoke(nameof(ForceGo), HostHoldSeconds);
+  }
+
+  // ---- start hold ----
+
+  const float HostHoldSeconds = 15f; // the most the host waits for a slow (or stuck) player
+  readonly HashSet<int> serverReady = new HashSet<int>(); // connection IDs that have built the race's maze
+  bool serverGoSent;
+
+  // AmazingMazeBuilder3D.NetMazeBuilt: true = hold until go
+  bool OnLocalMazeBuilt(int seed) {
+    if (state != State.Host && state != State.Client) return false;
+    if (!NetworkClient.isConnected || !NetworkClient.ready || A3DNetPlayer.all.Count < 2) return false;
+    NetworkClient.Send(new A3DMazeReadyMsg { seed = seed });
+    Debug.Log("[A3DNetSession] maze built: waiting for the others");
+    return true;
+  }
+
+  public void OnServerMazeReady(NetworkConnectionToClient conn, A3DMazeReadyMsg m) {
+    if (m.seed != serverRaceSeed) return; // an older maze
+    if (serverGoSent) { conn.Send(new A3DGoMsg { seed = m.seed }); return; } // joined late: go straight away
+    serverReady.Add(conn.connectionId);
+    CheckAllReady();
+  }
+
+  // also when someone leaves: they're no longer waited for
+  public void CheckAllReady() {
+    if (serverGoSent || !NetworkServer.active) return;
+    foreach (NetworkConnectionToClient c in NetworkServer.connections.Values) {
+      if (c == null || c.identity == null) continue; // still joining: they'll get go when they're ready
+      if (!serverReady.Contains(c.connectionId)) return;
+    }
+    SendGo("every player has built the maze");
+  }
+
+  void ForceGo() {
+    if (serverGoSent || !NetworkServer.active) return;
+    SendGo("not everyone was ready after " + HostHoldSeconds + " s");
+  }
+
+  void SendGo(string why) {
+    CancelInvoke(nameof(ForceGo));
+    serverGoSent = true;
+    serverRaceStart = NetworkTime.time;
+    Debug.Log("[A3DNetSession] go (" + why + "): the race clock starts");
+    NetworkServer.SendToAll(new A3DGoMsg { seed = serverRaceSeed });
+  }
+
+  public void OnClientGo(A3DGoMsg m) {
+    if (Builder != null) Builder.NetGo(m.seed);
+  }
+
+  // no host to wait for any more: don't keep a maze held
+  void ReleaseHold() {
+    if (Builder != null) Builder.NetGo(Builder.CurrentMazeSpec.seed);
   }
 
   // everyone: the last race state from the host
@@ -639,12 +717,14 @@ public class A3DNetworkManager : NetworkManager {
     base.OnStartServer();
     NetworkServer.ReplaceHandler<A3DMazeRequestMsg>((conn, m) => { if (session != null) session.OnServerMazeRequest(conn, m); });
     NetworkServer.ReplaceHandler<A3DFinishMsg>((conn, m) => { if (session != null) session.OnServerFinish(conn, m); });
+    NetworkServer.ReplaceHandler<A3DMazeReadyMsg>((conn, m) => { if (session != null) session.OnServerMazeReady(conn, m); });
   }
 
   public override void OnStartClient() {
     base.OnStartClient();
     NetworkClient.ReplaceHandler<A3DMazeMsg>(m => { if (session != null) session.OnClientMaze(m); });
     NetworkClient.ReplaceHandler<A3DRaceMsg>(m => { if (session != null) session.OnClientRace(m); });
+    NetworkClient.ReplaceHandler<A3DGoMsg>(m => { if (session != null) session.OnClientGo(m); });
     // the avatar has no prefab: build it in code for the asset ID the host spawns it with
     NetworkClient.UnregisterSpawnHandler(A3DNetPlayer.AssetId);
     NetworkClient.RegisterSpawnHandler(A3DNetPlayer.AssetId, msg => A3DNetPlayer.Build(), go => Destroy(go));
@@ -678,6 +758,7 @@ public class A3DNetworkManager : NetworkManager {
   public override void OnServerDisconnect(NetworkConnectionToClient conn) {
     Debug.Log("[A3DNetSession] player left: " + conn.address);
     base.OnServerDisconnect(conn);
+    if (session != null) session.CheckAllReady();
   }
 
   public override void OnClientDisconnect() {
