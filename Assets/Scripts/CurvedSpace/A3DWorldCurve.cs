@@ -63,9 +63,10 @@ public class A3DWorldCurve : MonoBehaviour
             case CurveMode.Torus:
                 // The tube must stay under 45% of the ring radius, or the inner side of the tube
                 // crosses the ring's axis and the maze folds through itself. The short side may
-                // reach at most 300 degrees round the tube (from wherever you stand), so the ring
+                // reach at most 270 degrees round the tube (from wherever you stand; the rest is
+                // room for walls, which lean inward toward the tube's centre), so the ring
                 // grows when needed to keep a tube that big.
-                const float tubeFrac = 0.45f, maxTubeTurn = 300f * Mathf.Deg2Rad;
+                const float tubeFrac = 0.45f, maxTubeTurn = 270f * Mathf.Deg2Rad;
                 s.code = ew ? 5f : 4f;
                 s.radius = Mathf.Max(along / cov, across / (maxTubeTurn * tubeFrac));
                 s.tube = Mathf.Clamp(across / cov, across / maxTubeTurn, tubeFrac * s.radius);

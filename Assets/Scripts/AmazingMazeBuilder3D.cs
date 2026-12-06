@@ -97,8 +97,10 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     // Current cylinder / sphere / torus for this maze's size
     public A3DWorldCurve.Shape CurrentCurveShape()
     {
-        float ns = MazeData != null ? MazeData.MaxRow * cellSize : 60f;
-        float ew = MazeData != null ? MazeData.MaxCol * cellSize : 60f;
+        // Whole built area: the checkerboard border adds a ring of cells round the maze
+        int border = fillUnoccupiedWithCheckerboard ? 2 : 0;
+        float ns = MazeData != null ? (MazeData.MaxRow + border) * cellSize : 60f;
+        float ew = MazeData != null ? (MazeData.MaxCol + border) * cellSize : 60f;
         return A3DWorldCurve.Compute(curvedSpaceMode, curvedSpaceAxis, curvedSpaceCoverageDegrees, curvedSpaceBendDown, ns, ew);
     }
 
