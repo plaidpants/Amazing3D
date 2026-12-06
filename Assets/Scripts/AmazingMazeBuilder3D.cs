@@ -476,6 +476,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         pendingSkillLevel = skillLevel;
         MazeData = new AmazingMazeData();
         MazeData.MakeMaze(skillLevel);
+        currentMazeSpec = new MazeSpec { custom = false, level = skillLevel, settings = customSettings, seed = MazeData.Seed };
         lastBuiltSkillLevel = skillLevel;
         ResetMazeTimerAndSolution();
 
@@ -806,6 +807,124 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         SwitchToSkillLevel(pendingSkillLevel);
     }
 
+    /* ============================================================================
+     * MULTIPLAYER HOOKS (Assets/Scripts/Net)
+     * ----------------------------------------------------------------------------
+     * A maze is fully described by a MazeSpec: level or custom settings + seed.
+     * When a multiplayer session is running, every New / Next / Replay / Custom
+     * goes to the host as a request (NetMazeRequest), the host picks the seed and
+     * sends the spec to everyone, and each device builds it (ApplyNetworkMaze).
+     * ============================================================================ */
+    public struct MazeSpec
+    {
+        public bool custom;
+        public int level;
+        public AmazingMazeData.CustomSettings settings;
+        public int seed;
+
+        public bool SameMaze(MazeSpec o)
+        {
+            if (custom != o.custom || seed != o.seed) return false;
+            if (!custom) return level == o.level;
+            if (settings.rows != o.settings.rows || settings.cols != o.settings.cols) return false;
+            for (int i = 0; i < AmazingMazeData.CustomSettings.ChoiceKeys.Length; i++)
+                if (settings.GetChoice(i) != o.settings.GetChoice(i)) return false;
+            return true;
+        }
+    }
+
+    // Set by the network session: returns true when it took the request (it will come back through
+    // ApplyNetworkMaze on every device, this one included); false = build locally as usual.
+    public static Func<MazeSpec, bool> NetMazeRequest;
+
+    // The maze on screen (or being built): what a host tells players who join.
+    public MazeSpec CurrentMazeSpec => currentMazeSpec;
+    private MazeSpec currentMazeSpec;
+    private MazeSpec? pendingNetworkMaze;
+
+    // Network: build this maze (queued if a build is running; the latest one wins).
+    public void ApplyNetworkMaze(MazeSpec spec)
+    {
+        if (spec.SameMaze(currentMazeSpec) && (isGeneratingMaze || MazeData != null))
+        {
+            pendingNetworkMaze = null;
+            return;
+        }
+        pendingNetworkMaze = spec;
+        if (!isGeneratingMaze) StartPendingNetworkMaze();
+    }
+
+    void StartPendingNetworkMaze()
+    {
+        if (!pendingNetworkMaze.HasValue || isGeneratingMaze) return;
+        MazeSpec spec = pendingNetworkMaze.Value;
+        pendingNetworkMaze = null;
+        if (spec.SameMaze(currentMazeSpec)) return;
+        Debug.Log("[AmazingMaze] building the shared maze: " + (spec.custom ? "custom " + spec.settings.rows + "x" + spec.settings.cols : "level " + (spec.level + 1)) + ", seed " + spec.seed);
+        if (spec.custom)
+        {
+            // (the custom settings someone else picked are used, not saved over this player's own)
+            customSettings = spec.settings.Normalized();
+            customMazeActive = true;
+            pendingCustom = true;
+        }
+        else
+        {
+            skillLevel = Mathf.Clamp(spec.level, 0, LastLevelIndex);
+            pendingSkillLevel = skillLevel;
+            customMazeActive = false;
+            pendingCustom = false;
+            PlayerPrefs.SetInt(PREFS_PREFIX + "LastLevel", skillLevel);
+            PlayerPrefs.Save();
+            lastBuiltSkillLevel = skillLevel;
+        }
+        currentMazeSpec = spec;
+        ResetMazeTimerAndSolution();
+        PlayClickBlipSound();
+        mazeGenerationCoroutine = StartCoroutine(GenerateNewMazeAsyncRoutine(skillLevel, spec.custom ? customSettings : (AmazingMazeData.CustomSettings?)null, spec.seed));
+    }
+
+    // Offers a new maze to the network session; true = it's handled there.
+    bool SendMazeToNetwork(bool custom, int level, AmazingMazeData.CustomSettings settings)
+    {
+        if (NetMazeRequest == null) return false;
+        var spec = new MazeSpec { custom = custom, level = Mathf.Clamp(level, 0, LastLevelIndex), settings = settings.Normalized(), seed = 0 };
+        return NetMazeRequest(spec);
+    }
+
+    // The sub-layer the local player is on (multiplayer avatars carry it: two tunnels share one bridge cell).
+    public int LocalPlayerLayer => MazeData != null ? MazeData.PlayerPos.layer : 0;
+
+    // Fingerprint of the maze on screen (0 while a new one is being built): see AmazingMazeData.LayoutHash.
+    public int CurrentLayoutHash => MazeData != null && !isGeneratingMaze ? MazeData.LayoutHash : 0;
+
+    // Other players on the wrist map: filled by the network session (world position + colour).
+    public static readonly List<(Vector3 pos, Color32 color)> OtherPlayersOnMap = new List<(Vector3 pos, Color32 color)>();
+
+    // Redraw the map overlay (player wedge + other players) without re-rendering the maze.
+    public void RefreshMapOverlay()
+    {
+        if (!isGeneratingMaze) FlushFramebufferWithPlayerWedge();
+    }
+
+    // A remote avatar standing in one tunnel of a non-Euclidean bridge cell must only be seen
+    // where that tunnel is seen: it takes the stencil test and render queue of that tunnel's walls.
+    // False = not in a bridge tunnel (draw normally).
+    public bool GetAvatarStencil(Vector3 worldPos, int layer, out int stencilRef, out int stencilComp, out int renderQueue)
+    {
+        stencilRef = 0; stencilComp = 8; renderQueue = 2000;
+        if (bridgeCells.Count == 0) return false;
+        var (r, c) = WorldToCell(worldPos);
+        int planeBase = AmazingMazeData.BaseLayerOfPlane(layer);
+        if (!bridgeCells.TryGetValue((r, c, planeBase), out BridgeCellInstance br)) return false;
+        Material m = layer == br.nsSubLayer ? br.cellWallNS : layer == br.ewSubLayer ? br.cellWallEW : null;
+        if (m == null) return false;
+        if (m.HasProperty("_StencilRef")) stencilRef = m.GetInt("_StencilRef");
+        if (m.HasProperty("_StencilComp")) stencilComp = m.GetInt("_StencilComp");
+        renderQueue = m.renderQueue;
+        return true;
+    }
+
     // Replay: the level (or custom settings) just played, with a new maze.
     public void ReplayMaze()
     {
@@ -820,11 +939,14 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         if (isGeneratingMaze) return;
         customSettings = settings.Normalized();
         SaveCustomSettings();
+        if (SendMazeToNetwork(true, skillLevel, customSettings)) return;
         customMazeActive = true;
         pendingCustom = true;
         ResetMazeTimerAndSolution();
         PlayClickBlipSound();
-        mazeGenerationCoroutine = StartCoroutine(GenerateNewMazeAsyncRoutine(skillLevel, customSettings));
+        int seed = AmazingMazeData.NewSeed();
+        currentMazeSpec = new MazeSpec { custom = true, level = skillLevel, settings = customSettings, seed = seed };
+        mazeGenerationCoroutine = StartCoroutine(GenerateNewMazeAsyncRoutine(skillLevel, customSettings, seed));
     }
 
     void LoadCustomSettings()
@@ -908,6 +1030,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     public void SwitchToSkillLevel(int newSkillLevel)
     {
         if (isGeneratingMaze) return;
+        if (SendMazeToNetwork(false, newSkillLevel, customSettings)) return;
         skillLevel = Mathf.Clamp(newSkillLevel, 0, LastLevelIndex);
         pendingSkillLevel = skillLevel;
         customMazeActive = false;
@@ -917,7 +1040,9 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         lastBuiltSkillLevel = skillLevel;
         ResetMazeTimerAndSolution();
         PlayClickBlipSound();
-        mazeGenerationCoroutine = StartCoroutine(GenerateNewMazeAsyncRoutine(skillLevel));
+        int seed = AmazingMazeData.NewSeed();
+        currentMazeSpec = new MazeSpec { custom = false, level = skillLevel, settings = customSettings, seed = seed };
+        mazeGenerationCoroutine = StartCoroutine(GenerateNewMazeAsyncRoutine(skillLevel, null, seed));
     }
 
     /* ============================================================================
@@ -1002,7 +1127,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     }
 
     // custom: build a custom maze from these settings instead of the level
-    IEnumerator GenerateNewMazeAsyncRoutine(int level, AmazingMazeData.CustomSettings? custom = null)
+    IEnumerator GenerateNewMazeAsyncRoutine(int level, AmazingMazeData.CustomSettings? custom = null, int seed = 0)
     {
         isGeneratingMaze = true;
         mazeBuildProgress01 = 0f;
@@ -1023,7 +1148,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         System.Exception genError = null;
         var genTask = System.Threading.Tasks.Task.Run(() =>
         {
-            try { if (custom.HasValue) newData.MakeCustomMaze(custom.Value); else newData.MakeMaze(level); }
+            try { if (custom.HasValue) newData.MakeCustomMaze(custom.Value, seed); else newData.MakeMaze(level, seed); }
             catch (System.Exception ex) { genError = ex; }
         });
         float genStart = Time.unscaledTime;
@@ -1038,7 +1163,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         {
             Debug.LogError("[AmazingMaze] Maze generation failed: " + genError);
             newData = new AmazingMazeData();
-            if (custom.HasValue) newData.MakeCustomMaze(custom.Value); else newData.MakeMaze(level);
+            if (custom.HasValue) newData.MakeCustomMaze(custom.Value, seed); else newData.MakeMaze(level, seed);
         }
         MazeData = newData;
 
@@ -1091,6 +1216,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         isGeneratingMaze = false;
         mazeGenerationCoroutine = null;
         UpdateBreadcrumbsAnd2DMap();
+        StartPendingNetworkMaze(); // someone picked another maze while this one was being built
     }
 
     IEnumerator AnimateMazeRootVerticalScale(GameObject root, float fromY, float toY, float duration)
@@ -6240,6 +6366,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                 customMazeActive = false;
                 pendingCustom = false;
                 MazeData.MakeMaze(skillLevel);
+                currentMazeSpec = new MazeSpec { custom = false, level = skillLevel, settings = customSettings, seed = MazeData.Seed };
                 RebuildMazeGeometryOnly();
                 IgnoreStairFloorCollisionsForPlayer();
                 RepositionPlayerAtStart();
@@ -7931,6 +8058,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         }
 
         bool wedgeHidden = (mazeSolvedState && showVictoryPenguin) || showingStatsPage || showingCustomPage || showingSpacePage;
+        if (!isGeneratingMaze && !wedgeHidden && OtherPlayersOnMap.Count > 0)
+            DrawOtherPlayersOnMap();
         if (activePlayerHeadOrBody != null && !isGeneratingMaze && !wedgeHidden)
         {
             Vector3 wp = activePlayerHeadOrBody.position;
@@ -8008,6 +8137,33 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
         mac2DMapTex.SetPixels32(fbColors);
         mac2DMapTex.Apply();
+    }
+
+    // Multiplayer: each other player is a dot in their colour with a black ring.
+    void DrawOtherPlayersOnMap()
+    {
+        float z = mapZoom;
+        float rOuter = 3.6f * z, rInner = 2.6f * z;
+        Color32 ring = new Color32(0, 0, 0, 255);
+        foreach (var (pos, color) in OtherPlayersOnMap)
+        {
+            float cx = mazeOffsetX + (7.5f + (pos.x / cellSize) * TILE_STRIDE) * z;
+            float cy = mazeOffsetY + (7.5f + (-pos.z / cellSize) * TILE_STRIDE) * z;
+            int minX = Mathf.Max(0, Mathf.FloorToInt(cx - rOuter));
+            int maxX = Mathf.Min(fbWidth - 1, Mathf.CeilToInt(cx + rOuter));
+            int minY = Mathf.Max(TOP_BAR_HEIGHT, Mathf.FloorToInt(cy - rOuter));
+            int maxY = Mathf.Min(fbHeight - BOT_BAR_HEIGHT - 1, Mathf.CeilToInt(cy + rOuter));
+            for (int py = minY; py <= maxY; py++)
+            {
+                for (int px = minX; px <= maxX; px++)
+                {
+                    float dx = px + 0.5f - cx, dy = py + 0.5f - cy;
+                    float d2 = dx * dx + dy * dy;
+                    if (d2 > rOuter * rOuter) continue;
+                    fbColors[(fbHeight - 1 - py) * fbWidth + px] = d2 <= rInner * rInner ? color : ring;
+                }
+            }
+        }
     }
 
     static bool HasCommandLineSwitch(string name)
@@ -8308,6 +8464,7 @@ public static class DesktopInput
             case KeyCode.KeypadEnter: return UnityEngine.InputSystem.Key.NumpadEnter;
             case KeyCode.Escape: return UnityEngine.InputSystem.Key.Escape;
             case KeyCode.N: return UnityEngine.InputSystem.Key.N;
+            case KeyCode.M: return UnityEngine.InputSystem.Key.M;
             case KeyCode.H: return UnityEngine.InputSystem.Key.H;
             case KeyCode.R: return UnityEngine.InputSystem.Key.R;
             case KeyCode.C: return UnityEngine.InputSystem.Key.C;

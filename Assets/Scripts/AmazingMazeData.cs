@@ -249,6 +249,51 @@ public class AmazingMazeData
 
     private System.Random rng = new System.Random();
 
+    // The seed the last maze was made from (multiplayer: every device builds the same maze from the
+    // same level/custom settings + seed, so only those few numbers cross the network).
+    public int Seed { get; private set; }
+
+    // A fresh random seed (never 0, which MakeMaze reads as "pick one").
+    public static int NewSeed()
+    {
+        int s;
+        do { s = System.Guid.NewGuid().GetHashCode(); } while (s == 0);
+        return s;
+    }
+
+    void Reseed(int seed)
+    {
+        if (seed == 0) seed = NewSeed();
+        Seed = seed;
+        rng = new System.Random(seed);
+        layoutHashValid = false;
+    }
+
+    // A fingerprint of the maze's passages (open-side bits of every cell and layer, plus start and end).
+    // Multiplayer players compare it to check that the same seed really built the same maze everywhere.
+    public int LayoutHash
+    {
+        get
+        {
+            if (layoutHashValid || Maze == null) return layoutHash;
+            uint h = 2166136261;
+            void Mix(int v) { h = (h ^ (uint)(v & 0xFF)) * 16777619; }
+            Mix(MaxRow); Mix(MaxCol);
+            int n0 = Maze.GetLength(0), n1 = Maze.GetLength(1), n2 = Maze.GetLength(2);
+            for (int r = 0; r < n0; r++)
+                for (int c = 0; c < n1; c++)
+                    for (int l = 0; l < n2; l++)
+                        Mix(Maze[r, c, l] & 0x0F);
+            Mix(StartPos.r); Mix(StartPos.c); Mix(StartPos.layer);
+            Mix(EndPos.r); Mix(EndPos.c); Mix(EndPos.layer);
+            layoutHash = (int)h;
+            layoutHashValid = true;
+            return layoutHash;
+        }
+    }
+    int layoutHash;
+    bool layoutHashValid;
+
     public void AllocateGrid(int rows, int cols)
     {
         MaxRow = rows;
@@ -355,15 +400,17 @@ public class AmazingMazeData
 
     private bool buildUpperHeavy;
 
-    public void MakeMaze(int skillLevel = 0)
+    public void MakeMaze(int skillLevel = 0, int seed = 0)
     {
+        Reseed(seed);
         SkillLevel = Mathf.Clamp(skillLevel, 0, SKILL_CONFIGS.Length - 1);
         MakeMazeFromConfig(SKILL_CONFIGS[SkillLevel], 0);
     }
 
     // A custom maze (SkillLevel reads -1 while one is loaded).
-    public void MakeCustomMaze(CustomSettings settings)
+    public void MakeCustomMaze(CustomSettings settings, int seed = 0)
     {
+        Reseed(seed);
         SkillLevel = -1;
         MakeMazeFromConfig(BuildCustomConfig(settings), 0);
     }
