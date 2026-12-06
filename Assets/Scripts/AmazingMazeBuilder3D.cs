@@ -7748,11 +7748,25 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         playerObject.AddComponent<SimpleDesktopMazeWalker>().Init(this, cc, cam != null ? cam.transform : null);
     }
 
+    // The on-screen map in GUI coordinates (top-left origin)
+    Rect GetDesktopHudMapRect()
+    {
+        return new Rect(12, 12, mac2DMapTex.width * hudMapScale, mac2DMapTex.height * hudMapScale);
+    }
+
+    // Is the mouse over the on-screen map? Clicks there press map buttons and must not grab the mouse for looking.
+    public bool IsPointerOverDesktopHudMap()
+    {
+        if (!showDesktopHudMap || mac2DMapTex == null) return false;
+        Vector2 p = DesktopInput.MousePosition();
+        return GetDesktopHudMapRect().Contains(new Vector2(p.x, Screen.height - p.y));
+    }
+
     void OnGUI()
     {
         if (showDesktopHudMap && mac2DMapTex != null)
         {
-            Rect mapRect = new Rect(12, 12, mac2DMapTex.width * hudMapScale, mac2DMapTex.height * hudMapScale);
+            Rect mapRect = GetDesktopHudMapRect();
             GUI.DrawTexture(mapRect, mac2DMapTex);
 
             Event ev = Event.current;
@@ -7807,7 +7821,7 @@ public class SimpleDesktopMazeWalker : MonoBehaviour
             if (Cursor.lockState == CursorLockMode.Locked) UnlockCursor();
             else LockCursor();
         }
-        else if (DesktopInput.LeftClickDown() && Cursor.lockState != CursorLockMode.Locked)
+        else if (DesktopInput.LeftClickDown() && Cursor.lockState != CursorLockMode.Locked && !builder.IsPointerOverDesktopHudMap())
         {
             LockCursor();
         }
@@ -7866,6 +7880,20 @@ public static class DesktopInput
         if (Input.GetKeyDown(k)) return true;
 #endif
         return false;
+    }
+
+    // Mouse position in screen pixels (bottom-left origin, like legacy Input.mousePosition)
+    public static Vector2 MousePosition()
+    {
+#if ENABLE_INPUT_SYSTEM
+        var mouse = UnityEngine.InputSystem.Mouse.current;
+        if (mouse != null) return mouse.position.ReadValue();
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.mousePosition;
+#else
+        return Vector2.zero;
+#endif
     }
 
     public static bool LeftClickDown()
