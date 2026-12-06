@@ -1272,7 +1272,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             bezel.name = "Bezel";
             Destroy(bezel.GetComponent<Collider>());
             bezel.transform.SetParent(buildProgressPanel.transform, false);
-            bezel.GetComponent<Renderer>().sharedMaterial = blackEdgeMaterial;
+            bezel.GetComponent<Renderer>().sharedMaterial = FlatUiBezelMaterial();
 
             GameObject screen = GameObject.CreatePrimitive(PrimitiveType.Quad);
             screen.name = "Screen";
@@ -1570,6 +1570,19 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         PlayerPrefs.SetInt(k + "down", curvedSpaceBendDown ? 1 : 0);
         PlayerPrefs.SetInt(k + "ew", curvedSpaceAxisEastWest ? 1 : 0);
         PlayerPrefs.Save();
+    }
+
+    // Black bezel for the wrist map and build window. The maze's black edge material bends with curved
+    // space, which pulled the bezel a centimetre or so toward the eye, in front of the map screen.
+    private Material flatUiBezelMaterial;
+    Material FlatUiBezelMaterial()
+    {
+        if (flatUiBezelMaterial == null && blackEdgeMaterial != null)
+        {
+            flatUiBezelMaterial = new Material(blackEdgeMaterial) { name = "UIBezel_FlatMat" };
+            if (flatUiBezelMaterial.HasProperty("_A3DCurveAmount")) flatUiBezelMaterial.SetFloat("_A3DCurveAmount", 0f);
+        }
+        return flatUiBezelMaterial != null ? flatUiBezelMaterial : blackEdgeMaterial;
     }
 
     void EnsureWorldCurve()
@@ -5202,7 +5215,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         bezel.transform.SetParent(wristMapObject.transform, false);
         bezel.transform.localPosition = new Vector3(0f, 0f, 0.003f);
         bezel.transform.localScale = new Vector3(w + 0.01f, h + 0.01f, 0.005f);
-        bezel.GetComponent<Renderer>().sharedMaterial = blackEdgeMaterial;
+        bezel.GetComponent<Renderer>().sharedMaterial = FlatUiBezelMaterial();
 
         GameObject screen = GameObject.CreatePrimitive(PrimitiveType.Quad);
         screen.name = "MacMapScreen";
