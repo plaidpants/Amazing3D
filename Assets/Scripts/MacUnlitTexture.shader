@@ -4,6 +4,8 @@ Shader "Custom/MacUnlitTexture"
     {
         _MainTex ("Texture", 2D) = "white" {}
         _Color ("Color", Color) = (1,1,1,1)
+        // Curved space: 0 = never bent (wrist map, panels); the checkerboard ground sets 1.
+        _A3DCurveAmount ("Curve Amount", Float) = 0
     }
     SubShader
     {
@@ -20,6 +22,7 @@ Shader "Custom/MacUnlitTexture"
             #pragma fragment frag
             #pragma multi_compile_instancing
             #include "UnityCG.cginc"
+            #include "Assets/Scripts/CurvedSpace/A3DWorldCurve.cginc"
 
             struct appdata
             {
@@ -38,12 +41,14 @@ Shader "Custom/MacUnlitTexture"
             sampler2D _MainTex;
             float4 _MainTex_ST;
             fixed4 _Color;
+            float _A3DCurveAmount;
 
             v2f vert(appdata v)
             {
                 v2f o;
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                v.vertex.xyz = A3D_CurveObjectVertex(v.vertex.xyz, _A3DCurveAmount);
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
                 return o;

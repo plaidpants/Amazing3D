@@ -84,6 +84,19 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     // Unity's built-in shadows are only used when the custom pass is off.
     bool UseUnityShadows => enableShadows && !enableNonEuclideanShadows;
 
+    [Header("Curved Space (experimental: bends the view, not the gameplay)")]
+    [Tooltip("Bends the picture of the maze around the player so far-away parts rise up into view. Movement, collisions, teleport and the sun stay flat. Desktop keys: C cycles the mode, - / = shrink or grow the radius, B flips bend up / bend down.")]
+    public A3DWorldCurve.CurveMode curvedSpaceMode = A3DWorldCurve.CurveMode.CylinderNorthSouth;
+    [Tooltip("Radius of the cylinder or sphere in metres. Smaller bends harder (a cell is 3 m; half a turn takes pi x radius).")]
+    public float curvedSpaceRadius = 25f;
+    [Tooltip("Off: the maze curls up around you (Inception). On: it falls away like a tiny planet.")]
+    public bool curvedSpaceBendDown = false;
+    [Tooltip("How far the maze may curl before it carries on straight. 90 = far parts stand up like a wall; 180 = they reach overhead.")]
+    [Range(10f, 175f)] public float curvedSpaceMaxBendDegrees = 120f;
+
+    public Transform MazeRootTransform => mazeRoot != null ? mazeRoot.transform : null;
+    private A3DWorldCurve worldCurve;
+
     [Header("2D Map Display Settings")]
     public bool showDesktopHudMap = true;
     [Range(0.5f, 2.0f)] public float hudMapScale = 1.0f;
@@ -449,6 +462,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         }
 
         EnsureDither3DMaterials();
+        EnsureWorldCurve();
         LoadPersistentStats();
         LoadCustomSettings();
         skillLevel = Mathf.Clamp(PlayerPrefs.GetInt(PREFS_PREFIX + "LastLevel", skillLevel), 0, LastLevelIndex);
@@ -674,6 +688,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         if ((DesktopInput.KeyDown(KeyCode.Return) || DesktopInput.KeyDown(KeyCode.KeypadEnter)) && IsNextLevelOffered()) StartNewMazeWithPendingSkill();
         if (DesktopInput.KeyDown(KeyCode.H)) ToggleSolutionDisplay();
         if (DesktopInput.KeyDown(KeyCode.R) && mazeSolvedState) ReplayMaze();
+        HandleCurvedSpaceHotkeys();
         if (activePlayerHeadOrBody == null) return;
 
         bool needRedraw2D = false;
@@ -1340,6 +1355,29 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         ApplyBridgeInteriorShadowFlags();
         RegisterSingleCombinedTeleportationArea();
         RegisterNonEuclideanShadowCasters();
+        if (worldCurve != null) worldCurve.RefreshCullingBounds();
+    }
+
+    void EnsureWorldCurve()
+    {
+        if (worldCurve == null) worldCurve = GetComponent<A3DWorldCurve>();
+        if (worldCurve == null) worldCurve = gameObject.AddComponent<A3DWorldCurve>();
+        worldCurve.builder = this;
+    }
+
+    void HandleCurvedSpaceHotkeys()
+    {
+        bool changed = false;
+        if (DesktopInput.KeyDown(KeyCode.C))
+        {
+            curvedSpaceMode = (A3DWorldCurve.CurveMode)(((int)curvedSpaceMode + 1) % 4);
+            changed = true;
+        }
+        if (DesktopInput.KeyDown(KeyCode.Minus)) { curvedSpaceRadius = Mathf.Max(5f, Mathf.Abs(curvedSpaceRadius) / 1.25f); changed = true; }
+        if (DesktopInput.KeyDown(KeyCode.Equals)) { curvedSpaceRadius = Mathf.Min(500f, Mathf.Abs(curvedSpaceRadius) * 1.25f); changed = true; }
+        if (DesktopInput.KeyDown(KeyCode.B)) { curvedSpaceBendDown = !curvedSpaceBendDown; changed = true; }
+        if (changed)
+            Debug.Log($"[CurvedSpace] mode {curvedSpaceMode}, radius {curvedSpaceRadius:0.#} m, bend {(curvedSpaceBendDown ? "down" : "up")}, max {curvedSpaceMaxBendDegrees:0} deg");
     }
 
     void BuildSingleMazeCell(int r, int c, bool insideGrid)
@@ -2467,6 +2505,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         }
         ConfigurePureUnlitMaterial(checkerboardMaterial);
         checkerboardMaterial.mainTexture = generatedCheckerTex;
+        // The checkerboard is maze ground, so it bends with the curved-space view (the wrist map does not).
+        if (checkerboardMaterial.HasProperty("_A3DCurveAmount")) checkerboardMaterial.SetFloat("_A3DCurveAmount", 1f);
     }
 
     void EnsureDither3DMaterials()
@@ -7892,6 +7932,10 @@ public static class DesktopInput
             case KeyCode.N: return UnityEngine.InputSystem.Key.N;
             case KeyCode.H: return UnityEngine.InputSystem.Key.H;
             case KeyCode.R: return UnityEngine.InputSystem.Key.R;
+            case KeyCode.C: return UnityEngine.InputSystem.Key.C;
+            case KeyCode.B: return UnityEngine.InputSystem.Key.B;
+            case KeyCode.Minus: return UnityEngine.InputSystem.Key.Minus;
+            case KeyCode.Equals: return UnityEngine.InputSystem.Key.Equals;
             default: return UnityEngine.InputSystem.Key.None;
         }
     }

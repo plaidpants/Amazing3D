@@ -115,8 +115,10 @@ public class A3DNonEuclideanShadowPass : MonoBehaviour
     {
         if (r == null) return;
         casters.Add(new Caster { renderer = r, channel = channel });
-        if (hasBounds) casterBounds.Encapsulate(r.bounds);
-        else { casterBounds = r.bounds; hasBounds = true; }
+        // Flat bounds: curved space blows Renderer.bounds up for culling.
+        Bounds b = A3DWorldCurve.FlatWorldBounds(r);
+        if (hasBounds) casterBounds.Encapsulate(b);
+        else { casterBounds = b; hasBounds = true; }
         dirty = true;
     }
 
@@ -281,8 +283,9 @@ public class A3DNonEuclideanShadowPass : MonoBehaviour
         {
             Renderer r = casters[i].renderer;
             if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
-            if (hasBounds) casterBounds.Encapsulate(r.bounds);
-            else { casterBounds = r.bounds; hasBounds = true; }
+            Bounds b = A3DWorldCurve.FlatWorldBounds(r);
+            if (hasBounds) casterBounds.Encapsulate(b);
+            else { casterBounds = b; hasBounds = true; }
         }
         if (!hasBounds) return false;
 

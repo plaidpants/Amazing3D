@@ -3,6 +3,7 @@ Shader "Custom/NonEuclideanPortalMask"
     Properties
     {
         _StencilRef("Stencil Ref ID", Int) = 1
+        _A3DCurveAmount("Curve Amount", Float) = 1
     }
     SubShader
     {
@@ -25,6 +26,9 @@ Shader "Custom/NonEuclideanPortalMask"
             #pragma vertex vert
             #pragma fragment frag
             #include "UnityCG.cginc"
+            #include "Assets/Scripts/CurvedSpace/A3DWorldCurve.cginc"
+
+            float _A3DCurveAmount;
 
             struct appdata
             {
@@ -43,6 +47,8 @@ Shader "Custom/NonEuclideanPortalMask"
                 v2f o;
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                // Curved space: portals bend exactly like the tunnel walls they gate.
+                v.vertex.xyz = A3D_CurveObjectVertex(v.vertex.xyz, _A3DCurveAmount);
                 o.pos = UnityObjectToClipPos(v.vertex);
                 return o;
             }

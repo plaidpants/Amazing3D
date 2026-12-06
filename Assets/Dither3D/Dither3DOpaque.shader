@@ -36,6 +36,10 @@ Shader "Dither 3D/Opaque"
         [Header(Amazing3D NonEuclidean Shadows)]
         // One-hot: (1,0,0) NS tunnel interior, (0,1,0) EW tunnel interior, (0,0,1) everything else.
         _A3DShadowChannel ("Shadow Channel", Vector) = (0,0,1,0)
+
+        [Header(Amazing3D Curved Space)]
+        // 1 = bent by the curved-space warp when it is on (see A3DWorldCurve.cginc), 0 = always flat.
+        _A3DCurveAmount ("Curve Amount", Float) = 1
     }
     SubShader
     {
@@ -62,18 +66,47 @@ Shader "Dither 3D/Opaque"
         #include "Dither3DInclude.cginc"
         #include "UnityPBSLighting.cginc"
         #include "Assets/Scripts/NonEuclideanShadows/A3DNonEuclideanShadows.cginc"
+        #include "Assets/Scripts/CurvedSpace/A3DWorldCurve.cginc"
+
+        // Standard's output plus the vertex's flat (un-curved) world position, so the custom
+        // shadow map is looked up where the surface really is in the flat maze.
+        struct SurfaceOutputA3D
+        {
+            fixed3 Albedo;
+            float3 Normal;
+            half3 Emission;
+            half Metallic;
+            half Smoothness;
+            half Occlusion;
+            fixed Alpha;
+            float3 FlatWorldPos;
+        };
+
+        inline SurfaceOutputStandard A3D_ToStandard(SurfaceOutputA3D s)
+        {
+            SurfaceOutputStandard o;
+            o.Albedo = s.Albedo;
+            o.Normal = s.Normal;
+            o.Emission = s.Emission;
+            o.Metallic = s.Metallic;
+            o.Smoothness = s.Smoothness;
+            o.Occlusion = s.Occlusion;
+            o.Alpha = s.Alpha;
+            return o;
+        }
 
         // Amazing3D: Standard lighting, but the main directional light (ForwardBase only)
         // is attenuated by our custom non-Euclidean shadow map instead of Unity's.
-        inline half4 LightingStandardA3D(SurfaceOutputStandard s, float3 viewDir, UnityGI gi)
+        // Curved space: lighting uses flat-space normals, so the sun stays fixed in the flat maze.
+        inline half4 LightingStandardA3D(SurfaceOutputA3D s, float3 viewDir, UnityGI gi)
         {
-            return LightingStandard(s, viewDir, gi);
+            return LightingStandard(A3D_ToStandard(s), viewDir, gi);
         }
 
-        inline void LightingStandardA3D_GI(SurfaceOutputStandard s, UnityGIInput data, inout UnityGI gi)
+        inline void LightingStandardA3D_GI(SurfaceOutputA3D s, UnityGIInput data, inout UnityGI gi)
         {
-            LightingStandard_GI(s, data, gi);
-            half a3dShadow = A3D_SampleShadow(data.worldPos, s.Normal);
+            LightingStandard_GI(A3D_ToStandard(s), data, gi);
+            half a3dShadow = A3D_SampleShadow(s.FlatWorldPos, s.Normal);
             gi.light.color *= a3dShadow;
             // Bright sky ambient alone can saturate the 1-bit dither, hiding the shadow; optionally darken ambient too.
             gi.indirect.diffuse *= lerp(1.0, a3dShadow, _A3DShadowParams2.x);
@@ -90,21 +123,25 @@ Shader "Dither 3D/Opaque"
             float2 uv_EmissionMap;
             float2 uv_DitherTex;
             float4 screenPos;
+            float3 a3dFlatWorldPos;
             UNITY_FOG_COORDS(4)
         };
 
         half _Glossiness;
         half _Metallic;
+        float _A3DCurveAmount;
         fixed4 _Color;
         fixed4 _EmissionColor;
 
         void vert(inout appdata_full v, out Input o) {
             UNITY_INITIALIZE_OUTPUT(Input, o);
+            o.a3dFlatWorldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
+            v.vertex.xyz = A3D_CurveObjectVertex(v.vertex.xyz, _A3DCurveAmount);
             float4 clipPos = UnityObjectToClipPos(v.vertex);
             UNITY_TRANSFER_FOG(o, clipPos);
         }
 
-        void surf (Input IN, inout SurfaceOutputStandard o)
+        void surf (Input IN, inout SurfaceOutputA3D o)
         {
             fixed4 c = tex2D (_MainTex, IN.uv_MainTex) * _Color;
             o.Albedo = c.rgb;
@@ -114,9 +151,11 @@ Shader "Dither 3D/Opaque"
             o.Metallic = _Metallic;
             o.Smoothness = _Glossiness;
             o.Alpha = c.a;
+            o.Occlusion = 1.0;
+            o.FlatWorldPos = IN.a3dFlatWorldPos;
         }
 
-        void mycolor (Input IN, SurfaceOutputStandard o, inout fixed4 color)
+        void mycolor (Input IN, SurfaceOutputA3D o, inout fixed4 color)
         {
             UNITY_APPLY_FOG(IN.fogCoord, color);
             color = GetDither3DColor(IN.uv_DitherTex, IN.screenPos, color);
