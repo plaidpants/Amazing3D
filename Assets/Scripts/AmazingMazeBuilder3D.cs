@@ -181,7 +181,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     // Right-hand Ray Interactor for pointing at the Left Wrist Map Tablet buttons
     private List<MonoBehaviour> rightInteractionRays = new List<MonoBehaviour>();
-    private int hoveredWristButtonIndex = -1; // -1 = none, 0 = Level down arrow, 1 = Level up arrow, 4 = New Game / Next Level, 5 = Solution, 6 = Trophy, 7 = Toggle Penguin, 8..10 = Stats Modal
+    private int hoveredWristButtonIndex = -1; // -1 = none, 0 = Level down arrow, 1 = Level up arrow, 2 = Custom..., 4 = New Game / Next Level, 5 = Solution / Replay, 6 = Trophy, 7 = Toggle Penguin, 8..10 = Stats Modal, 12..17 and 40+ = Custom page
 
     // Timer, Statistics, Solution Preview, Ambient Wind & Fireworks
     private const int TOP_BAR_HEIGHT = 36;
@@ -205,11 +205,22 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     private bool solutionUsedThisMaze = false;
     private bool showingStatsPage = false;
     private bool confirmingStatsReset = false;
-    private int[] levelSolveCounts = new int[AmazingMazeData.LevelCount];
-    private float[] levelBestTimes = new float[AmazingMazeData.LevelCount];
-    private float[] levelTotalTimes = new float[AmazingMazeData.LevelCount];
-    private int[] levelTimedSolves = new int[AmazingMazeData.LevelCount];
-    private bool[] levelIntroSeen = new bool[AmazingMazeData.LevelCount];
+    // One stats slot per level, plus one more (CustomStatsIndex) shared by all custom mazes
+    private int[] levelSolveCounts = new int[AmazingMazeData.LevelCount + 1];
+    private float[] levelBestTimes = new float[AmazingMazeData.LevelCount + 1];
+    private float[] levelTotalTimes = new float[AmazingMazeData.LevelCount + 1];
+    private int[] levelTimedSolves = new int[AmazingMazeData.LevelCount + 1];
+    private bool[] levelIntroSeen = new bool[AmazingMazeData.LevelCount + 1];
+    private static int CustomStatsIndex => AmazingMazeData.LevelCount;
+
+    // Custom maze (ported from the 2D game's Custom... dialog). customMazeActive: the maze being played is a
+    // custom one. pendingCustom: the level stepper shows "C" and New Game builds another custom maze; either
+    // stepper arrow goes back to the levels.
+    private bool customMazeActive = false;
+    private bool pendingCustom = false;
+    private AmazingMazeData.CustomSettings customSettings = AmazingMazeData.CustomSettings.Defaults;
+    private AmazingMazeData.CustomSettings customDraft;   // edited on the Custom page; Create builds it
+    private bool showingCustomPage = false;
     private const float LEVEL_INTRO_SECONDS = 10f;
 
     private bool isShowingSolution = false;
@@ -437,6 +448,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
         EnsureDither3DMaterials();
         LoadPersistentStats();
+        LoadCustomSettings();
         skillLevel = Mathf.Clamp(PlayerPrefs.GetInt(PREFS_PREFIX + "LastLevel", skillLevel), 0, LastLevelIndex);
         pendingSkillLevel = skillLevel;
         MazeData = new AmazingMazeData();
@@ -652,12 +664,13 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.N)) StartNewMazeWithPendingSkill();
         if ((Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) && IsNextLevelOffered()) StartNewMazeWithPendingSkill();
         if (Input.GetKeyDown(KeyCode.H)) ToggleSolutionDisplay();
+        if (Input.GetKeyDown(KeyCode.R) && mazeSolvedState) ReplayMaze();
 #endif
         if (activePlayerHeadOrBody == null) return;
 
         bool needRedraw2D = false;
 
-        if (!mazeSolvedState && !showingStatsPage)
+        if (!mazeSolvedState && !showingStatsPage && !showingCustomPage)
         {
             currentMazeElapsedSeconds += Time.deltaTime;
             int secInt = Mathf.FloorToInt(currentMazeElapsedSeconds);
@@ -730,28 +743,78 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     public void SelectPendingSkillLevel(int newPendingLevel)
     {
         pendingSkillLevel = Mathf.Clamp(newPendingLevel, 0, LastLevelIndex);
+        pendingCustom = false;
         PlayClickBlipSound();
         RenderEntireMaze2D();
     }
 
     public void StepPendingSkillLevel(int delta)
     {
+        // From "C" (custom) either arrow goes back to the last level picked
+        if (pendingCustom) { SelectPendingSkillLevel(pendingSkillLevel); return; }
         int target = Mathf.Clamp(pendingSkillLevel + delta, 0, LastLevelIndex);
         if (target == pendingSkillLevel) return;
         SelectPendingSkillLevel(target);
     }
 
-    // After a solve, New Game becomes "Next Level" unless the player has already picked another level with the arrows.
+    // After a solve, New Game becomes "Next Level" unless the player has already picked another level with the arrows
+    // (never after a custom maze).
     bool IsNextLevelOffered()
     {
-        return mazeSolvedState && pendingSkillLevel == skillLevel && skillLevel < LastLevelIndex;
+        return mazeSolvedState && !customMazeActive && !pendingCustom && pendingSkillLevel == skillLevel && skillLevel < LastLevelIndex;
     }
 
     public void StartNewMazeWithPendingSkill()
     {
+        if (pendingCustom)
+        {
+            BuildCustomMaze(customSettings);
+            return;
+        }
         if (IsNextLevelOffered())
             pendingSkillLevel = skillLevel + 1;
         SwitchToSkillLevel(pendingSkillLevel);
+    }
+
+    // Replay: the level (or custom settings) just played, with a new maze.
+    public void ReplayMaze()
+    {
+        if (isGeneratingMaze) return;
+        if (customMazeActive) BuildCustomMaze(customSettings);
+        else SwitchToSkillLevel(skillLevel);
+    }
+
+    // Builds a maze from the custom settings and remembers them.
+    public void BuildCustomMaze(AmazingMazeData.CustomSettings settings)
+    {
+        if (isGeneratingMaze) return;
+        customSettings = settings.Normalized();
+        SaveCustomSettings();
+        customMazeActive = true;
+        pendingCustom = true;
+        ResetMazeTimerAndSolution();
+        PlayClickBlipSound();
+        mazeGenerationCoroutine = StartCoroutine(GenerateNewMazeAsyncRoutine(skillLevel, customSettings));
+    }
+
+    void LoadCustomSettings()
+    {
+        var d = AmazingMazeData.CustomSettings.Defaults;
+        var s = d;
+        s.rows = PlayerPrefs.GetInt(PREFS_PREFIX + "Custom_rows", d.rows);
+        s.cols = PlayerPrefs.GetInt(PREFS_PREFIX + "Custom_cols", d.cols);
+        for (int i = 0; i < AmazingMazeData.CustomSettings.ChoiceKeys.Length; i++)
+            s.SetChoice(i, PlayerPrefs.GetInt(PREFS_PREFIX + "Custom_" + AmazingMazeData.CustomSettings.ChoiceKeys[i], d.GetChoice(i)));
+        customSettings = s.Normalized();
+    }
+
+    void SaveCustomSettings()
+    {
+        PlayerPrefs.SetInt(PREFS_PREFIX + "Custom_rows", customSettings.rows);
+        PlayerPrefs.SetInt(PREFS_PREFIX + "Custom_cols", customSettings.cols);
+        for (int i = 0; i < AmazingMazeData.CustomSettings.ChoiceKeys.Length; i++)
+            PlayerPrefs.SetInt(PREFS_PREFIX + "Custom_" + AmazingMazeData.CustomSettings.ChoiceKeys[i], customSettings.GetChoice(i));
+        PlayerPrefs.Save();
     }
 
     public void GenerateNewMazeSameSkill()
@@ -795,6 +858,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         solutionUsedThisMaze = false;
         showingStatsPage = false;
         confirmingStatsReset = false;
+        showingCustomPage = false;
         isShowingSolution = false;
         solutionTimerRemaining = 0f;
         activeSolutionNodes.Clear();
@@ -815,6 +879,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         if (isGeneratingMaze) return;
         skillLevel = Mathf.Clamp(newSkillLevel, 0, LastLevelIndex);
         pendingSkillLevel = skillLevel;
+        customMazeActive = false;
+        pendingCustom = false;
         PlayerPrefs.SetInt(PREFS_PREFIX + "LastLevel", skillLevel);
         PlayerPrefs.Save();
         lastBuiltSkillLevel = skillLevel;
@@ -904,7 +970,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         }
     }
 
-    IEnumerator GenerateNewMazeAsyncRoutine(int level)
+    // custom: build a custom maze from these settings instead of the level
+    IEnumerator GenerateNewMazeAsyncRoutine(int level, AmazingMazeData.CustomSettings? custom = null)
     {
         isGeneratingMaze = true;
         mazeBuildProgress01 = 0f;
@@ -925,7 +992,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         System.Exception genError = null;
         var genTask = System.Threading.Tasks.Task.Run(() =>
         {
-            try { newData.MakeMaze(level); }
+            try { if (custom.HasValue) newData.MakeCustomMaze(custom.Value); else newData.MakeMaze(level); }
             catch (System.Exception ex) { genError = ex; }
         });
         float genStart = Time.unscaledTime;
@@ -940,7 +1007,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         {
             Debug.LogError("[AmazingMaze] Maze generation failed: " + genError);
             newData = new AmazingMazeData();
-            newData.MakeMaze(level);
+            if (custom.HasValue) newData.MakeCustomMaze(custom.Value); else newData.MakeMaze(level);
         }
         MazeData = newData;
 
@@ -4908,30 +4975,35 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             PlayerPrefs.Save();
         }
 
-        for (int i = 0; i < AmazingMazeData.LevelCount; i++)
+        for (int i = 0; i <= CustomStatsIndex; i++)
         {
-            levelSolveCounts[i] = PlayerPrefs.GetInt($"{PREFS_PREFIX}Solves_L{i}", 0);
-            levelBestTimes[i]   = PlayerPrefs.GetFloat($"{PREFS_PREFIX}BestTime_L{i}", 0f);
-            levelTotalTimes[i]  = PlayerPrefs.GetFloat($"{PREFS_PREFIX}TotalTime_L{i}", 0f);
-            levelTimedSolves[i] = PlayerPrefs.GetInt($"{PREFS_PREFIX}TimedSolves_L{i}", 0);
-            levelIntroSeen[i]   = PlayerPrefs.GetInt($"{PREFS_PREFIX}IntroSeen_L{i}", 0) != 0;
+            string k = StatsKeySuffix(i);
+            levelSolveCounts[i] = PlayerPrefs.GetInt($"{PREFS_PREFIX}Solves_{k}", 0);
+            levelBestTimes[i]   = PlayerPrefs.GetFloat($"{PREFS_PREFIX}BestTime_{k}", 0f);
+            levelTotalTimes[i]  = PlayerPrefs.GetFloat($"{PREFS_PREFIX}TotalTime_{k}", 0f);
+            levelTimedSolves[i] = PlayerPrefs.GetInt($"{PREFS_PREFIX}TimedSolves_{k}", 0);
+            levelIntroSeen[i]   = PlayerPrefs.GetInt($"{PREFS_PREFIX}IntroSeen_{k}", 0) != 0;
         }
     }
 
+    // Levels are saved as "L0".."L23"; all custom mazes share "Custom".
+    static string StatsKeySuffix(int i) => i == CustomStatsIndex ? "Custom" : "L" + i;
+
     void SavePersistentStats(int lvl)
     {
-        if (lvl < 0 || lvl >= AmazingMazeData.LevelCount) return;
-        PlayerPrefs.SetInt($"{PREFS_PREFIX}Solves_L{lvl}", levelSolveCounts[lvl]);
-        PlayerPrefs.SetFloat($"{PREFS_PREFIX}BestTime_L{lvl}", levelBestTimes[lvl]);
-        PlayerPrefs.SetFloat($"{PREFS_PREFIX}TotalTime_L{lvl}", levelTotalTimes[lvl]);
-        PlayerPrefs.SetInt($"{PREFS_PREFIX}TimedSolves_L{lvl}", levelTimedSolves[lvl]);
+        if (lvl < 0 || lvl > CustomStatsIndex) return;
+        string k = StatsKeySuffix(lvl);
+        PlayerPrefs.SetInt($"{PREFS_PREFIX}Solves_{k}", levelSolveCounts[lvl]);
+        PlayerPrefs.SetFloat($"{PREFS_PREFIX}BestTime_{k}", levelBestTimes[lvl]);
+        PlayerPrefs.SetFloat($"{PREFS_PREFIX}TotalTime_{k}", levelTotalTimes[lvl]);
+        PlayerPrefs.SetInt($"{PREFS_PREFIX}TimedSolves_{k}", levelTimedSolves[lvl]);
         PlayerPrefs.Save();
     }
 
     // The one-line "New: ..." note for a level shows in the top bar for the first seconds of its first maze.
     string GetActiveLevelIntroNote()
     {
-        if (mazeSolvedState || skillLevel < 0 || skillLevel >= AmazingMazeData.LevelCount) return null;
+        if (mazeSolvedState || customMazeActive || skillLevel < 0 || skillLevel >= AmazingMazeData.LevelCount) return null;
         if (levelIntroSeen[skillLevel]) return null;
         string note = AmazingMazeData.SKILL_CONFIGS[skillLevel].intro;
         if (string.IsNullOrEmpty(note)) return null;
@@ -4947,7 +5019,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     float GetLevelAverageTime(int lvl)
     {
-        if (lvl < 0 || lvl >= AmazingMazeData.LevelCount) return 0f;
+        if (lvl < 0 || lvl > CustomStatsIndex) return 0f;
         if (levelTimedSolves[lvl] > 0 && levelTotalTimes[lvl] > 0f)
             return levelTotalTimes[lvl] / levelTimedSolves[lvl];
         if (levelSolveCounts[lvl] == 1 && levelBestTimes[lvl] > 0f)
@@ -4957,16 +5029,17 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     void ClearAllPersistentStats()
     {
-        for (int i = 0; i < AmazingMazeData.LevelCount; i++)
+        for (int i = 0; i <= CustomStatsIndex; i++)
         {
             levelSolveCounts[i] = 0;
             levelBestTimes[i] = 0f;
             levelTotalTimes[i] = 0f;
             levelTimedSolves[i] = 0;
-            PlayerPrefs.DeleteKey($"{PREFS_PREFIX}Solves_L{i}");
-            PlayerPrefs.DeleteKey($"{PREFS_PREFIX}BestTime_L{i}");
-            PlayerPrefs.DeleteKey($"{PREFS_PREFIX}TotalTime_L{i}");
-            PlayerPrefs.DeleteKey($"{PREFS_PREFIX}TimedSolves_L{i}");
+            string k = StatsKeySuffix(i);
+            PlayerPrefs.DeleteKey($"{PREFS_PREFIX}Solves_{k}");
+            PlayerPrefs.DeleteKey($"{PREFS_PREFIX}BestTime_{k}");
+            PlayerPrefs.DeleteKey($"{PREFS_PREFIX}TotalTime_{k}");
+            PlayerPrefs.DeleteKey($"{PREFS_PREFIX}TimedSolves_{k}");
         }
         PlayerPrefs.Save();
     }
@@ -5563,7 +5636,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     {
         mazeSolvedState = true;
         showVictoryPenguin = true;
-        int lvl = Mathf.Clamp(skillLevel, 0, LastLevelIndex);
+        int lvl = customMazeActive ? CustomStatsIndex : Mathf.Clamp(skillLevel, 0, LastLevelIndex);
         if (!solutionUsedThisMaze)
         {
             levelSolveCounts[lvl]++;
@@ -5700,6 +5773,15 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             x0 = bx - 3;
             y0 = barTop + 4;
         }
+        else if (btnIndex == 2)
+        {
+            // "Custom..." button, between the level stepper and New Game
+            GetLevelStepperArrowBox(1, out int rbx, out int rby, out int rbs);
+            x0 = rbx + rbs + 10;
+            w = Mathf.Min(84, fbWidth - 246 - 6 - x0);
+            h = 30;
+            y0 = barTop + (BOT_BAR_HEIGHT - h) / 2;
+        }
         else if (btnIndex == 4)
         {
             // "New Game" Macintosh Rounded-Rect Button
@@ -5741,6 +5823,15 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             }
             y0 = by;
         }
+        else if (btnIndex == 12 || btnIndex == 13)
+        {
+            // Custom page footer: Cancel (12) and Create (13)
+            GetCustomModalRect(out int mx, out int my, out int mw, out int mh);
+            h = 26;
+            w = 84;
+            y0 = my + mh - h - 10;
+            x0 = (btnIndex == 13) ? (mx + mw - 14 - w) : (mx + mw - 14 - w * 2 - 10);
+        }
         else
         {
             x0 = 0; y0 = 0; w = 0; h = 0;
@@ -5749,6 +5840,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
 
     int HitTestWristButton(int fbX, int fbY)
     {
+        if (showingCustomPage) return HitTestCustomPage(fbX, fbY);
         if (showingStatsPage)
         {
             for (int i = 8; i <= 9; i++)
@@ -5789,6 +5881,11 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     void ExecuteWristButtonAction(int btnIndex)
     {
         if (isGeneratingMaze) return;
+        if (showingCustomPage)
+        {
+            ExecuteCustomPageAction(btnIndex);
+            return;
+        }
         if (showingStatsPage)
         {
             PlayClickBlipSound();
@@ -5818,6 +5915,10 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             // Level stepper arrows: pick a level without regenerating; New Game builds it
             StepPendingSkillLevel(btnIndex == 0 ? -1 : +1);
         }
+        else if (btnIndex == 2)
+        {
+            OpenCustomPage();
+        }
         else if (btnIndex == 4)
         {
             // "New Game" builds the picked level; after a solve it reads "Next Level" and builds the next one
@@ -5825,8 +5926,10 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         }
         else if (btnIndex == 5)
         {
-            // "Solution" button: toggle temporary solution display
-            ToggleSolutionDisplay();
+            // "Solution" button: toggle temporary solution display. After a solve it reads "Replay":
+            // the same level (or custom settings) again with a new maze.
+            if (mazeSolvedState) ReplayMaze();
+            else ToggleSolutionDisplay();
         }
         else if (btnIndex == 6)
         {
@@ -5961,6 +6064,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             if (skillLevel != lastBuiltSkillLevel && MazeData != null)
             {
                 lastBuiltSkillLevel = skillLevel;
+                customMazeActive = false;
+                pendingCustom = false;
                 MazeData.MakeMaze(skillLevel);
                 RebuildMazeGeometryOnly();
                 IgnoreStairFloorCollisionsForPlayer();
@@ -6814,17 +6919,18 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         FillRectFB(0, 0, 2, TOP_BAR_HEIGHT, 1);
         FillRectFB(fbWidth - 2, 0, 2, TOP_BAR_HEIGHT, 1);
 
-        int statsLvl = Mathf.Clamp(pendingSkillLevel, 0, LastLevelIndex);
+        int statsLvl = pendingCustom ? CustomStatsIndex : Mathf.Clamp(pendingSkillLevel, 0, LastLevelIndex);
         int solves = levelSolveCounts[statsLvl];
         float best = levelBestTimes[statsLvl];
+        string lvName = pendingCustom ? string.Format("Custom {0}x{1}", customSettings.rows, customSettings.cols) : "Lv." + (statsLvl + 1);
 
         string solvedPrefix = solutionUsedThisMaze ? "Solved (w/ Sol)" : "Solved!";
         string introNote = GetActiveLevelIntroNote();
         string statusText = mazeSolvedState
             ? string.Format("{0}  Time: {1}   Solves: {2}   Best: {3}", solvedPrefix, FormatTimeMMSS(currentMazeElapsedSeconds), solves, FormatTimeMMSS(best))
-            : (introNote != null && statsLvl == skillLevel)
+            : (introNote != null && !pendingCustom && statsLvl == skillLevel)
                 ? introNote
-                : string.Format("Time: {0}    Lv.{1} Solves: {2}    Best: {3}", FormatTimeMMSS(currentMazeElapsedSeconds), statsLvl + 1, solves, FormatTimeMMSS(best));
+                : string.Format("Time: {0}    {1} Solves: {2}    Best: {3}", FormatTimeMMSS(currentMazeElapsedSeconds), lvName, solves, FormatTimeMMSS(best));
 
         int textW = MeasureChicagoText(statusText);
         int startX = Mathf.Max(8, (fbWidth - 32 - textW) / 2);
@@ -6875,31 +6981,36 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         for (int b = 0; b < 2; b++)
         {
             GetLevelStepperArrowBox(b, out int bx, out int by, out int bs);
-            bool enabled = (b == 0) ? pendingSkillLevel > 0 : pendingSkillLevel < LastLevelIndex;
+            bool enabled = pendingCustom || ((b == 0) ? pendingSkillLevel > 0 : pendingSkillLevel < LastLevelIndex);
             bool hovered = enabled && hoveredWristButtonIndex == b;
             DrawScrollArrowBoxFB(bx, by, bs, b == 1, hovered, enabled);
         }
         GetLevelStepperArrowBox(0, out int lbx, out int lby, out int lbs);
         GetLevelStepperArrowBox(1, out int rbx, out int rby, out int rbs);
-        string lvlStr = (pendingSkillLevel + 1).ToString();
+        string lvlStr = pendingCustom ? "C" : (pendingSkillLevel + 1).ToString();
         int fieldX = lbx + lbs;
         int fieldW = rbx - fieldX;
         DrawChicagoTextFB(fieldX + (fieldW - MeasureChicagoText(lvlStr)) / 2, textY, lvlStr, 1);
-        if (pendingSkillLevel != skillLevel)
+        bool pickedNotBuilt = pendingCustom ? !customMazeActive : (customMazeActive || pendingSkillLevel != skillLevel);
+        if (pickedNotBuilt)
         {
             // Picked but not built yet: underline the number, like a pending selection
             int uw = MeasureChicagoText(lvlStr);
             FillRectFB(fieldX + (fieldW - uw) / 2, textY + 15, uw, 1, 1);
         }
 
-        // 2. "New Game" / "Next Level" and "Solution" Macintosh Rounded-Rectangle Buttons on Right
+        // 2. "Custom..." opens the custom maze page
+        GetWristButtonRect(2, out int cusX, out int cusY, out int cusW, out int cusH);
+        DrawMacRoundRectButtonFB(cusX, cusY, cusW, cusH, "Custom...", hoveredWristButtonIndex == 2 || showingCustomPage);
+
+        // 3. "New Game" / "Next Level" and "Solution" / "Replay" Macintosh Rounded-Rectangle Buttons on Right
         GetWristButtonRect(4, out int newX, out int newY, out int newW, out int newH);
         bool newInvert = (hoveredWristButtonIndex == 4);
         DrawMacRoundRectButtonFB(newX, newY, newW, newH, IsNextLevelOffered() ? "Next Level" : "New Game", newInvert);
 
         GetWristButtonRect(5, out int solX, out int solY, out int solW, out int solH);
-        bool solInvert = (hoveredWristButtonIndex == 5) || isShowingSolution;
-        string solLabel = isShowingSolution ? "Hide Sol" : "Solution";
+        bool solInvert = (hoveredWristButtonIndex == 5) || (isShowingSolution && !mazeSolvedState);
+        string solLabel = mazeSolvedState ? "Replay" : (isShowingSolution ? "Hide Sol" : "Solution");
         DrawMacRoundRectButtonFB(solX, solY, solW, solH, solLabel, solInvert);
     }
 
@@ -7050,7 +7161,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         int gutter = 14;
         int colW = (mw - 24 - gutter) / 2;
         int headerY = my + titleH + 8;
-        int activeLvl = Mathf.Clamp(pendingSkillLevel, 0, LastLevelIndex);
+        int activeLvl = pendingCustom ? -1 : Mathf.Clamp(pendingSkillLevel, 0, LastLevelIndex);
 
         int totalSolves = 0;
         float totalTime = 0f;
@@ -7119,10 +7230,24 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         int totalY = headerY + 21 + rowsPerCol * rowH + 6;
         FillRectFB(mx + 12, totalY - 5, mw - 24, 2, 1);
         float overallAvg = (totalTimed > 0) ? (totalTime / totalTimed) : 0f;
-        string pickedName = "Lv." + (activeLvl + 1) + " " + AmazingMazeData.SKILL_CONFIGS[activeLvl].label;
+        string pickedName = pendingCustom
+            ? string.Format("Custom maze {0} x {1}", customSettings.rows, customSettings.cols)
+            : "Lv." + (activeLvl + 1) + " " + AmazingMazeData.SKILL_CONFIGS[activeLvl].label;
         string totalsText = string.Format("All levels: {0} solves   Best {1}   Avg {2}", totalSolves, FormatTimeMMSS(overallBest), FormatTimeMMSS(overallAvg));
+        int ci = CustomStatsIndex;
+        string customText = string.Format("Custom: {0} solves   Best {1}   Avg {2}", levelSolveCounts[ci], FormatTimeMMSS(levelBestTimes[ci]), FormatTimeMMSS(GetLevelAverageTime(ci)));
         DrawChicagoTextFB(mx + 14, totalY, totalsText, 1);
-        DrawChicagoTextFB(mx + 14, totalY + 16, pickedName, 1);
+        if (pendingCustom)
+        {
+            // The picked "row" is the custom line, inverted like a picked level
+            FillRectFB(mx + 12, totalY + 15, mw - 24, 16, 1);
+            DrawChicagoTextFB(mx + 14, totalY + 16, customText, 0);
+        }
+        else
+        {
+            DrawChicagoTextFB(mx + 14, totalY + 16, customText, 1);
+        }
+        DrawChicagoTextFB(mx + 14, totalY + 32, pickedName, 1);
 
         // Footer Buttons
         GetWristButtonRect(8, out int b8x, out int b8y, out int b8w, out int b8h);
@@ -7140,6 +7265,221 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         }
     }
 
+    /* ============================================================================
+     * CUSTOM MAZE PAGE (wrist map): Rows / Columns steppers, then one row of radio
+     * choices per feature, Cancel / Create. Ported from the 2D game's Custom... dialog.
+     * ============================================================================ */
+    // One row per AmazingMazeData.CustomSettings.ChoiceKeys entry, in the same order.
+    private static readonly string[] CUSTOM_CHOICE_LABELS =
+        { "Twists", "Route", "Loops", "Crossroads", "Covered tunnels", "Strange tunnels", "Upper walkways", "Ramps", "Upper tunnels" };
+    private static readonly string[][] CUSTOM_CHOICE_OPTIONS =
+    {
+        new[] { "Low", "Medium", "High" },
+        new[] { "Short", "Normal", "Long" },
+        new[] { "None", "Few", "Many" },
+        new[] { "Off", "Few", "Many" },
+        new[] { "Off", "Few", "Many" },
+        new[] { "Off", "Few", "Some", "Many" },
+        new[] { "Off", "Some", "Lots", "Mostly" },
+        new[] { "Few", "Some", "Many" },
+        new[] { "Off", "On" },
+    };
+    private const int CUSTOM_ROW_H = 22;
+    private const int CUSTOM_ARROW_SIZE = 20;
+    private const int CUSTOM_BTN_SIZE_FIRST = 14;   // 14..17 = Rows -, Rows +, Columns -, Columns +
+    private const int CUSTOM_BTN_CHOICE_FIRST = 40; // 40 + row * 4 + option
+
+    // Ramps and Upper tunnels only mean something with upper walkways on
+    bool CustomChoiceEnabled(int row) => row < 7 || customDraft.upper > 0;
+
+    void GetCustomModalRect(out int x0, out int y0, out int w, out int h)
+    {
+        w = Mathf.Min(468, fbWidth - 12);
+        h = Mathf.Min(336, fbHeight - 16);
+        x0 = (fbWidth - w) / 2;
+        y0 = (fbHeight - h) / 2;
+    }
+
+    // which: 0 = Rows down, 1 = Rows up, 2 = Columns down, 3 = Columns up
+    void GetCustomSizeArrowBox(int which, out int x0, out int y0, out int size, out int valueFieldX, out int valueFieldW)
+    {
+        GetCustomModalRect(out int mx, out int my, out int mw, out int mh);
+        size = CUSTOM_ARROW_SIZE;
+        y0 = my + 24 + 10;
+        string label = which < 2 ? "Rows" : "Columns";
+        int labelX = which < 2 ? mx + 14 : mx + mw / 2;
+        int firstBox = labelX + MeasureChicagoText(label) + 8;
+        valueFieldW = 30;
+        valueFieldX = firstBox + size;
+        x0 = ((which & 1) == 0) ? firstBox : firstBox + size + valueFieldW;
+    }
+
+    void GetCustomChoiceLayout(out int labelX, out int optX0, out int pitch, out int rowY0)
+    {
+        GetCustomModalRect(out int mx, out int my, out int mw, out int mh);
+        int labelW = 0;
+        foreach (string l in CUSTOM_CHOICE_LABELS) labelW = Mathf.Max(labelW, MeasureChicagoText(l));
+        labelX = mx + 14;
+        optX0 = labelX + labelW + 12;
+        pitch = Mathf.Max(40, (mx + mw - 10 - optX0) / 4);
+        rowY0 = my + 24 + 10 + CUSTOM_ARROW_SIZE + 12;
+    }
+
+    void OpenCustomPage()
+    {
+        customDraft = customSettings;
+        showingStatsPage = false;
+        confirmingStatsReset = false;
+        showingCustomPage = true;
+        PlayClickBlipSound();
+        RenderEntireMaze2D();
+    }
+
+    int HitTestCustomPage(int fbX, int fbY)
+    {
+        for (int i = 12; i <= 13; i++)
+        {
+            GetWristButtonRect(i, out int bx, out int by, out int bw, out int bh);
+            if (fbX >= bx && fbX < bx + bw && fbY >= by && fbY < by + bh) return i;
+        }
+        for (int a = 0; a < 4; a++)
+        {
+            GetCustomSizeArrowBox(a, out int ax, out int ay, out int asz, out _, out _);
+            if (fbX >= ax - 2 && fbX < ax + asz + 2 && fbY >= ay - 2 && fbY < ay + asz + 2) return CUSTOM_BTN_SIZE_FIRST + a;
+        }
+        GetCustomChoiceLayout(out _, out int optX0, out int pitch, out int rowY0);
+        if (fbX >= optX0 && fbY >= rowY0)
+        {
+            int row = (fbY - rowY0) / CUSTOM_ROW_H;
+            int opt = (fbX - optX0) / pitch;
+            if (row < CUSTOM_CHOICE_OPTIONS.Length && opt < CUSTOM_CHOICE_OPTIONS[row].Length && CustomChoiceEnabled(row))
+                return CUSTOM_BTN_CHOICE_FIRST + row * 4 + opt;
+        }
+        return -1;
+    }
+
+    void ExecuteCustomPageAction(int btnIndex)
+    {
+        if (btnIndex == 13)
+        {
+            // Create: builds the maze (BuildCustomMaze plays the click)
+            showingCustomPage = false;
+            BuildCustomMaze(customDraft);
+            return;
+        }
+        if (btnIndex == 12)
+        {
+            showingCustomPage = false;
+        }
+        else if (btnIndex >= CUSTOM_BTN_SIZE_FIRST && btnIndex < CUSTOM_BTN_SIZE_FIRST + 4)
+        {
+            int a = btnIndex - CUSTOM_BTN_SIZE_FIRST;
+            int delta = (a & 1) == 0 ? -1 : +1;
+            if (a < 2) customDraft.rows = Mathf.Clamp(customDraft.rows + delta, AmazingMazeData.CUSTOM_MIN_SIZE, AmazingMazeData.CUSTOM_MAX_ROWS);
+            else customDraft.cols = Mathf.Clamp(customDraft.cols + delta, AmazingMazeData.CUSTOM_MIN_SIZE, AmazingMazeData.CUSTOM_MAX_COLS);
+        }
+        else if (btnIndex >= CUSTOM_BTN_CHOICE_FIRST)
+        {
+            int row = (btnIndex - CUSTOM_BTN_CHOICE_FIRST) / 4;
+            int opt = (btnIndex - CUSTOM_BTN_CHOICE_FIRST) % 4;
+            if (row < CUSTOM_CHOICE_OPTIONS.Length && opt < CUSTOM_CHOICE_OPTIONS[row].Length && CustomChoiceEnabled(row))
+                customDraft.SetChoice(row, opt);
+        }
+        else
+        {
+            return;
+        }
+        PlayClickBlipSound();
+        RenderEntireMaze2D();
+    }
+
+    // 1984 Mac "disabled" look: knock out every other black pixel in a checkerboard.
+    void GrayOutRectFB(int x0, int y0, int w, int h)
+    {
+        for (int y = Mathf.Max(0, y0); y < Mathf.Min(fbHeight, y0 + h); y++)
+            for (int x = Mathf.Max(0, x0); x < Mathf.Min(fbWidth, x0 + w); x++)
+                if (((x + y) & 1) == 0) fbPixels[y * fbWidth + x] = 0;
+    }
+
+    void DrawCustomModalOverlay2D()
+    {
+        if (!showingCustomPage) return;
+
+        GetCustomModalRect(out int mx, out int my, out int mw, out int mh);
+
+        // Drop shadow + white interior + 2px black border
+        FillRectFB(mx + 4, my + 4, mw, mh, 1);
+        FillRectFB(mx, my, mw, mh, 0);
+        FillRectFB(mx, my, mw, 2, 1);
+        FillRectFB(mx, my + mh - 2, mw, 2, 1);
+        FillRectFB(mx, my, 2, mh, 1);
+        FillRectFB(mx + mw - 2, my, 2, mh, 1);
+
+        // Pinstripe title bar
+        int titleH = 24;
+        for (int y = my + 3; y < my + titleH - 2; y += 2)
+            FillRectFB(mx + 4, y, mw - 8, 1, 1);
+        FillRectFB(mx, my + titleH, mw, 2, 1);
+        string title = "Custom Maze";
+        int titleW = MeasureChicagoText(title);
+        int titleX = mx + (mw - titleW) / 2;
+        FillRectFB(titleX - 8, my + 3, titleW + 16, titleH - 4, 0);
+        DrawChicagoTextFB(titleX, my + (titleH - 14) / 2, title, 1);
+
+        // Rows [<] 13 [>]     Columns [<] 21 [>]
+        for (int half = 0; half < 2; half++)
+        {
+            GetCustomSizeArrowBox(half * 2, out int bx, out int by, out int bs, out int fx, out int fw);
+            int value = half == 0 ? customDraft.rows : customDraft.cols;
+            int max = half == 0 ? AmazingMazeData.CUSTOM_MAX_ROWS : AmazingMazeData.CUSTOM_MAX_COLS;
+            string label = half == 0 ? "Rows" : "Columns";
+            int textY = by + (bs - 14) / 2;
+            DrawChicagoTextFB(bx - 8 - MeasureChicagoText(label), textY, label, 1);
+            for (int b = 0; b < 2; b++)
+            {
+                GetCustomSizeArrowBox(half * 2 + b, out int ax, out int ay, out int asz, out _, out _);
+                bool enabled = b == 0 ? value > AmazingMazeData.CUSTOM_MIN_SIZE : value < max;
+                bool hovered = enabled && hoveredWristButtonIndex == CUSTOM_BTN_SIZE_FIRST + half * 2 + b;
+                DrawScrollArrowBoxFB(ax, ay, asz, b == 1, hovered, enabled);
+            }
+            string vStr = value.ToString();
+            DrawChicagoTextFB(fx + (fw - MeasureChicagoText(vStr)) / 2, textY, vStr, 1);
+        }
+
+        // One row of radio choices per feature
+        GetCustomChoiceLayout(out int labelX, out int optX0, out int pitch, out int rowY0);
+        FillRectFB(mx + 12, rowY0 - 7, mw - 24, 1, 1);
+        for (int row = 0; row < CUSTOM_CHOICE_OPTIONS.Length; row++)
+        {
+            int ry = rowY0 + row * CUSTOM_ROW_H;
+            int textY = ry + (CUSTOM_ROW_H - 14) / 2;
+            bool enabled = CustomChoiceEnabled(row);
+            int picked = customDraft.GetChoice(row);
+            DrawChicagoTextFB(labelX, textY, CUSTOM_CHOICE_LABELS[row], 1);
+            string[] opts = CUSTOM_CHOICE_OPTIONS[row];
+            for (int o = 0; o < opts.Length; o++)
+            {
+                int ox = optX0 + o * pitch;
+                bool hovered = enabled && hoveredWristButtonIndex == CUSTOM_BTN_CHOICE_FIRST + row * 4 + o;
+                DrawRadioButtonPrimitiveFB(ox + 8, ry + CUSTOM_ROW_H / 2, o == picked, hovered);
+                DrawChicagoTextFB(ox + 20, textY, opts[o], 1);
+            }
+            if (!enabled) GrayOutRectFB(labelX, ry, mx + mw - 10 - labelX, CUSTOM_ROW_H);
+        }
+
+        // Footer: Cancel and Create (the default button) on the right
+        GetWristButtonRect(12, out int cx, out int cy, out int cw, out int ch);
+        GetWristButtonRect(13, out int kx, out int ky, out int kw, out int kh);
+        FillRectFB(mx + 12, cy - 8, mw - 24, 1, 1);
+        DrawMacRoundRectButtonFB(cx, cy, cw, ch, "Cancel", hoveredWristButtonIndex == 12);
+        DrawMacRoundRectButtonFB(kx, ky, kw, kh, "Create", hoveredWristButtonIndex == 13);
+        // Default-button ring, as on a 1984 Mac dialog
+        FillRectFB(kx - 3, ky - 3, kw + 6, 1, 1);
+        FillRectFB(kx - 3, ky + kh + 2, kw + 6, 1, 1);
+        FillRectFB(kx - 3, ky - 3, 1, kh + 6, 1);
+        FillRectFB(kx + kw + 2, ky - 3, 1, kh + 6, 1);
+    }
+
     void RenderEntireMaze2D()
     {
         BuildSolutionDotsMap();
@@ -7155,6 +7495,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         DrawTopStatsBar2D();
         DrawBottomButtonsBar2D();
         DrawStatsModalOverlay2D();
+        DrawCustomModalOverlay2D();
 
         FlushFramebufferWithPlayerWedge();
     }
@@ -7191,7 +7532,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             }
         }
 
-        bool wedgeHidden = (mazeSolvedState && showVictoryPenguin) || showingStatsPage;
+        bool wedgeHidden = (mazeSolvedState && showVictoryPenguin) || showingStatsPage || showingCustomPage;
         if (activePlayerHeadOrBody != null && !isGeneratingMaze && !wedgeHidden)
         {
             Vector3 wp = activePlayerHeadOrBody.position;
@@ -7400,4 +7741,4 @@ public class SimpleDesktopMazeWalker : MonoBehaviour
         }
 #endif
     }
-}
+}
