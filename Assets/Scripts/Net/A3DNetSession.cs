@@ -22,6 +22,13 @@
 // everyone (A3DMazeMsg), and each device builds it. Players who join get the host's maze.
 // Curved space and the wall style stay each player's own view settings.
 //
+// Race (2026-12): the first player to reach the goal cube wins it. Finishing sends A3DFinishMsg to
+// the host, which keeps the finish order for the current maze (by seed) and sends it to everyone
+// (A3DRaceMsg). The winner's colour goes on the cube and the map's end box, and everyone gets the
+// confetti and jingle; later finishers get a short chime (only on their own device). A trophy
+// board (A3DTrophyBoard) above the cube lists 1st-3rd with times (each player's own maze timer,
+// which starts when their maze has finished building, so a slower device isn't penalised).
+//
 // Desktop: M turns multiplayer on / off (remembered); the status shows bottom-left.
 
 using System.Collections.Generic;
@@ -44,6 +51,22 @@ public struct A3DMazeMsg : NetworkMessage {
   public int rows, cols;
   public int[] choices;
   public int seed;
+}
+
+// player -> host: I reached the goal of maze <seed> in <seconds> (my own maze timer)
+public struct A3DFinishMsg : NetworkMessage {
+  public int seed;
+  public float seconds;
+}
+
+// host -> players: the finishers of maze <seed> in order. newest = index of the finisher just
+// added (0 = the race was just won: everyone celebrates), -1 = state only (someone joined)
+public struct A3DRaceMsg : NetworkMessage {
+  public int seed;
+  public uint[] netIds;
+  public Color[] colors;
+  public float[] seconds;
+  public int newest;
 }
 
 public class A3DNetSession : MonoBehaviour {
@@ -109,6 +132,8 @@ public class A3DNetSession : MonoBehaviour {
 
   void Start() {
     AmazingMazeBuilder3D.NetMazeRequest = OnLocalMazeRequest;
+    AmazingMazeBuilder3D.NetFinishReport = OnLocalFinish;
+    board = A3DTrophyBoard.Create();
     Debug.Log("[A3DNetSession] multiplayer " + (On ? "on" : "off") + ", xr=" + UnityEngine.XR.XRSettings.isDeviceActive +
               ", platform=" + Application.platform);
     if (On) StartLocal();
@@ -117,6 +142,8 @@ public class A3DNetSession : MonoBehaviour {
   void OnDestroy() {
     if (AmazingMazeBuilder3D.NetMazeRequest == (System.Func<AmazingMazeBuilder3D.MazeSpec, bool>)OnLocalMazeRequest)
       AmazingMazeBuilder3D.NetMazeRequest = null;
+    if (AmazingMazeBuilder3D.NetFinishReport == (System.Func<float, bool>)OnLocalFinish)
+      AmazingMazeBuilder3D.NetFinishReport = null;
   }
 
   public static void SetOn(bool on) {
@@ -353,7 +380,87 @@ public class A3DNetSession : MonoBehaviour {
       seed = AmazingMazeData.NewSeed()
     };
     Debug.Log("[A3DNetSession] new maze for everyone: " + (m.custom ? "custom " + m.rows + "x" + m.cols : "level " + (m.level + 1)) + ", seed " + m.seed);
+    serverRaceSeed = m.seed; // a new race
+    serverFinishers.Clear();
     NetworkServer.SendToAll(m); // (the host's own player gets it too)
+  }
+
+  // ---- the race ----
+
+  struct Finisher { public uint netId; public Color color; public float seconds; }
+
+  // host: finish order of the maze it has on screen
+  int serverRaceSeed;
+  readonly List<Finisher> serverFinishers = new List<Finisher>();
+
+  // everyone: the last race state from the host
+  int raceSeed;
+  readonly List<Finisher> finishers = new List<Finisher>();
+  A3DTrophyBoard board;
+
+  // AmazingMazeBuilder3D.NetFinishReport: true = the host decides who celebrates
+  bool OnLocalFinish(float seconds) {
+    if (Builder == null || NetworkClient.localPlayer == null || !NetworkClient.isConnected || !NetworkClient.ready) return false;
+    if (state != State.Host && state != State.Client) return false;
+    NetworkClient.Send(new A3DFinishMsg { seed = Builder.CurrentMazeSpec.seed, seconds = seconds });
+    Debug.Log("[A3DNetSession] reached the goal in " + A3DTrophyBoard.FormatTime(seconds) + ": telling the host");
+    return true;
+  }
+
+  public void OnServerFinish(NetworkConnectionToClient conn, A3DFinishMsg m) {
+    if (Builder == null || conn.identity == null) return;
+    int seed = Builder.CurrentMazeSpec.seed;
+    if (m.seed != seed) { Debug.Log("[A3DNetSession] a finish for an older maze: ignored"); return; }
+    if (serverRaceSeed != seed) { serverRaceSeed = seed; serverFinishers.Clear(); }
+    uint id = conn.identity.netId;
+    foreach (Finisher f in serverFinishers) if (f.netId == id) return; // already finished
+    A3DNetPlayer p = conn.identity.GetComponent<A3DNetPlayer>();
+    serverFinishers.Add(new Finisher { netId = id, color = p != null ? p.color : Color.white, seconds = m.seconds });
+    Debug.Log("[A3DNetSession] " + conn.address + " finished " + serverFinishers.Count + (serverFinishers.Count == 1 ? " (wins the race)" : "") +
+              " in " + A3DTrophyBoard.FormatTime(m.seconds));
+    NetworkServer.SendToAll(ServerRaceMsg(serverFinishers.Count - 1));
+  }
+
+  public A3DRaceMsg ServerRaceMsg(int newest) {
+    int seed = Builder != null ? Builder.CurrentMazeSpec.seed : 0;
+    bool current = serverRaceSeed == seed;
+    int n = current ? serverFinishers.Count : 0;
+    var m = new A3DRaceMsg { seed = seed, netIds = new uint[n], colors = new Color[n], seconds = new float[n], newest = current ? newest : -1 };
+    for (int i = 0; i < n; i++) { m.netIds[i] = serverFinishers[i].netId; m.colors[i] = serverFinishers[i].color; m.seconds[i] = serverFinishers[i].seconds; }
+    return m;
+  }
+
+  public void OnClientRace(A3DRaceMsg m) {
+    raceSeed = m.seed;
+    finishers.Clear();
+    int n = m.netIds != null ? m.netIds.Length : 0;
+    for (int i = 0; i < n; i++) finishers.Add(new Finisher { netId = m.netIds[i], color = m.colors[i], seconds = m.seconds[i] });
+    if (m.newest < 0 || m.newest >= n || Builder == null || Builder.CurrentMazeSpec.seed != m.seed) return;
+    uint me = NetworkClient.localPlayer != null ? NetworkClient.localPlayer.netId : 0;
+    if (m.newest == 0) {
+      Debug.Log("[A3DNetSession] the race was won" + (finishers[0].netId == me ? " (by you)" : "") + ": celebrating");
+      Builder.CelebrateRaceWin(finishers[0].color);
+    } else if (finishers[m.newest].netId == me) {
+      Debug.Log("[A3DNetSession] you finished " + (m.newest + 1));
+      Builder.PlayFinishChime();
+    }
+  }
+
+
+  // the cube colour and the board follow the race state (also after a rebuild or a new maze)
+  void UpdateRaceDisplay() {
+    if (Builder == null) return;
+    bool current = finishers.Count > 0 && raceSeed == Builder.CurrentMazeSpec.seed && !Builder.IsGeneratingMaze;
+    Builder.SetRaceWinnerColor(current ? finishers[0].color : (Color?)null);
+    if (board == null) return;
+    if (!current || !Builder.GetGoalBoardAnchor(out Vector3 anchor)) { board.Hide(); return; }
+    uint me = NetworkClient.localPlayer != null ? NetworkClient.localPlayer.netId : 0;
+    var rows = new List<A3DTrophyBoard.Row>();
+    for (int i = 0; i < finishers.Count; i++) {
+      bool you = finishers[i].netId == me;
+      if (i < 3 || you) rows.Add(new A3DTrophyBoard.Row { place = i + 1, color = finishers[i].color, seconds = finishers[i].seconds, you = you });
+    }
+    board.Show(rows, anchor);
   }
 
   public void OnServerMazeRequest(NetworkConnectionToClient conn, A3DMazeRequestMsg req) {
@@ -443,13 +550,15 @@ public class A3DNetSession : MonoBehaviour {
   void Update() {
     if (DesktopInput.KeyDown(KeyCode.M)) SetOn(!On);
 
+    UpdateRaceDisplay();
+
     mapTimer += Time.unscaledDeltaTime;
     if (mapTimer < .2f) return; // the map is redrawn 5 times a second at most
     mapTimer = 0;
     var dots = AmazingMazeBuilder3D.OtherPlayersOnMap;
     dots.Clear();
     foreach (A3DNetPlayer p in A3DNetPlayer.all)
-      if (p != null && p.Visible) dots.Add((p.HeadPosition, (Color32)p.color));
+      if (p != null && p.Visible) dots.Add((p.HeadPosition, p.HeadYaw, (Color32)p.color));
     if ((dots.Count > 0 || lastMapCount > 0) && Builder != null) Builder.RefreshMapOverlay();
     lastMapCount = dots.Count;
   }
@@ -506,11 +615,13 @@ public class A3DNetworkManager : NetworkManager {
   public override void OnStartServer() {
     base.OnStartServer();
     NetworkServer.ReplaceHandler<A3DMazeRequestMsg>((conn, m) => { if (session != null) session.OnServerMazeRequest(conn, m); });
+    NetworkServer.ReplaceHandler<A3DFinishMsg>((conn, m) => { if (session != null) session.OnServerFinish(conn, m); });
   }
 
   public override void OnStartClient() {
     base.OnStartClient();
     NetworkClient.ReplaceHandler<A3DMazeMsg>(m => { if (session != null) session.OnClientMaze(m); });
+    NetworkClient.ReplaceHandler<A3DRaceMsg>(m => { if (session != null) session.OnClientRace(m); });
     // the avatar has no prefab: build it in code for the asset ID the host spawns it with
     NetworkClient.UnregisterSpawnHandler(A3DNetPlayer.AssetId);
     NetworkClient.RegisterSpawnHandler(A3DNetPlayer.AssetId, msg => A3DNetPlayer.Build(), go => Destroy(go));
@@ -530,7 +641,10 @@ public class A3DNetworkManager : NetworkManager {
   // a player is ready for messages: send them the maze on the host's screen
   public override void OnServerReady(NetworkConnectionToClient conn) {
     base.OnServerReady(conn);
-    if (session != null && conn != NetworkServer.localConnection) conn.Send(session.CurrentMazeMsg());
+    if (session != null && conn != NetworkServer.localConnection) {
+      conn.Send(session.CurrentMazeMsg());
+      conn.Send(session.ServerRaceMsg(-1)); // who has finished it so far
+    }
   }
 
   public override void OnServerConnect(NetworkConnectionToClient conn) {

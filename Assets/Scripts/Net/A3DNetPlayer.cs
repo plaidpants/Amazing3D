@@ -57,6 +57,7 @@ public class A3DNetPlayer : NetworkBehaviour {
   bool vr, leftOn, rightOn;
 
   public Vector3 HeadPosition { get { return head != null ? head.position : transform.position; } }
+  public float HeadYaw { get { return head != null ? head.eulerAngles.y : 0f; } }
   public bool Visible { get { return !isLocalPlayer && headPredict.Has && !stale; } }
 
   // ---------- building the avatar ----------

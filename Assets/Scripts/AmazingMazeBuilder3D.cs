@@ -903,7 +903,91 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     public int CurrentLayoutHash => MazeData != null && !isGeneratingMaze ? MazeData.LayoutHash : 0;
 
     // Other players on the wrist map: filled by the network session (world position + colour).
-    public static readonly List<(Vector3 pos, Color32 color)> OtherPlayersOnMap = new List<(Vector3 pos, Color32 color)>();
+    public static readonly List<(Vector3 pos, float yaw, Color32 color)> OtherPlayersOnMap = new List<(Vector3 pos, float yaw, Color32 color)>();
+
+    /* ---- Multiplayer race (Assets/Scripts/Net/A3DNetSession.cs owns the result) ----
+     * The first player to reach the goal cube wins: the cube and the map's end box take the
+     * winner's colour, and everyone gets the confetti and jingle. Later finishers only get a
+     * short two-note chime, no confetti. */
+
+    // Set by the network session: called when this player reaches the end; true = the session
+    // decides what happens (celebration only for the winner), false = celebrate here as usual.
+    public static Func<float, bool> NetFinishReport;
+
+    private Color? raceWinnerColor;
+    private bool raceCelebrating;
+    private Material raceWinnerMaterial;
+    private AudioClip finishChimeClip;
+
+    // The winner's colour for the goal cube and the map's end box (null = no winner yet).
+    public void SetRaceWinnerColor(Color? color)
+    {
+        if (raceWinnerColor.HasValue == color.HasValue && (!color.HasValue || raceWinnerColor.Value == color.Value)) return;
+        raceWinnerColor = color;
+        if (color.HasValue)
+        {
+            if (raceWinnerMaterial == null)
+            {
+                Shader sh = Resources.Load<Shader>("A3DNetAvatar");
+                if (sh != null) raceWinnerMaterial = new Material(sh);
+            }
+            if (raceWinnerMaterial != null) raceWinnerMaterial.color = color.Value;
+        }
+        if (MazeData != null && !isGeneratingMaze) UpdateBreadcrumbsAnd2DMap(); // recolours the cube, redraws the map
+    }
+
+    // Everyone: the race was just won. Confetti and jingle at the goal, the same as a solo win.
+    public void CelebrateRaceWin(Color winnerColor)
+    {
+        if (MazeData == null || isGeneratingMaze) return;
+        SetRaceWinnerColor(winnerColor);
+        raceCelebrating = true;
+        PlayVictoryFanfareAndFireworks();
+    }
+
+    // This player finished, but not first: a short two-note chime, no confetti.
+    public void PlayFinishChime()
+    {
+        EnsureProceduralAudioAndWind();
+        if (finishChimeClip == null) finishChimeClip = CreateFinishChimeClip(AudioSettings.outputSampleRate > 0 ? AudioSettings.outputSampleRate : 48000);
+        if (sfxAudioSource != null) sfxAudioSource.PlayOneShot(finishChimeClip, 0.6f);
+    }
+
+    static AudioClip CreateFinishChimeClip(int sampleRate)
+    {
+        // two soft bell notes, a fourth apart (E5 then A5)
+        float[] freqs = { 659.25f, 880f };
+        float noteLen = 0.32f, gap = 0.16f;
+        int total = Mathf.RoundToInt((gap + noteLen * 2f + 0.3f) * sampleRate);
+        float[] data = new float[total * 2];
+        for (int n = 0; n < freqs.Length; n++)
+        {
+            int start = Mathf.RoundToInt(n * (noteLen + gap) * sampleRate);
+            int len = Mathf.RoundToInt((noteLen + 0.3f) * sampleRate);
+            for (int i = 0; i < len && start + i < total; i++)
+            {
+                float t = i / (float)sampleRate;
+                float env = Mathf.Min(1f, t / 0.008f) * Mathf.Exp(-t * 6f);
+                float s = (Mathf.Sin(2f * Mathf.PI * freqs[n] * t) + 0.3f * Mathf.Sin(4f * Mathf.PI * freqs[n] * t)) * env * 0.35f;
+                data[(start + i) * 2] += s;
+                data[(start + i) * 2 + 1] += s;
+            }
+        }
+        AudioClip clip = AudioClip.Create("FinishChime", total, 2, sampleRate, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    // Where the trophy board goes: just above the goal cube (world, flat space).
+    public bool GetGoalBoardAnchor(out Vector3 pos)
+    {
+        pos = Vector3.zero;
+        if (MazeData == null || isGeneratingMaze) return false;
+        float markerOffsetY = Mathf.Max(0.55f, wallHeight * 0.65f);
+        float cubeTop = GetLayerBaseFloorY(MazeData.EndPos.layer) + markerOffsetY + cellSize * 0.14f;
+        pos = CellToWorldCenter(MazeData.EndPos.r, MazeData.EndPos.c, cubeTop);
+        return true;
+    }
 
     // Redraw the map overlay (player wedge + other players) without re-rendering the maze.
     public void RefreshMapOverlay()
@@ -1017,6 +1101,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         showingCustomPage = false;
         showingSpacePage = false;
         showingArchitecturePage = false;
+        raceCelebrating = false;
         isShowingSolution = false;
         solutionTimerRemaining = 0f;
         activeSolutionNodes.Clear();
@@ -5118,6 +5203,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             bool endOccupied = MazeData.GameWon || mazeSolvedState ||
                                (MazeData.GetSquare(MazeData.EndPos.r, MazeData.EndPos.c, MazeData.EndPos.layer) & 0x30) != 0;
             endMarkerRenderer.sharedMaterial = endOccupied ? whiteWallMaterial : blackBreadcrumbMaterial;
+            if (raceWinnerColor.HasValue && raceWinnerMaterial != null) endMarkerRenderer.sharedMaterial = raceWinnerMaterial;
         }
 
         RenderEntireMaze2D();
@@ -5942,6 +6028,18 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             SavePersistentStats(lvl);
         }
 
+        // Multiplayer race: the host decides who was first; only the winner's finish gets the
+        // confetti and jingle (for everyone), see CelebrateRaceWin / PlayFinishChime.
+        if (NetFinishReport != null && NetFinishReport(currentMazeElapsedSeconds))
+        {
+            UpdateBreadcrumbsAnd2DMap();
+            return;
+        }
+        PlayVictoryFanfareAndFireworks();
+    }
+
+    void PlayVictoryFanfareAndFireworks()
+    {
         EnsureProceduralAudioAndWind();
         if (fanfareAudioSource != null && victoryFanfareClip != null)
         {
@@ -5975,7 +6073,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         int numBursts = 6;
         for (int b = 0; b < numBursts; b++)
         {
-            if (!mazeSolvedState || activeFireworksRoot == null) yield break;
+            if ((!mazeSolvedState && !raceCelebrating) || activeFireworksRoot == null) yield break;
 
             Vector3 burstOrigin = goalPos + new Vector3(
                 UnityEngine.Random.Range(-1.6f, 1.6f),
@@ -8308,6 +8406,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         }
 
         bool wedgeHidden = (mazeSolvedState && showVictoryPenguin) || showingStatsPage || showingCustomPage || showingSpacePage || showingArchitecturePage;
+        if (!isGeneratingMaze && !wedgeHidden && raceWinnerColor.HasValue)
+            DrawRaceWinnerEndBox();
         if (!isGeneratingMaze && !wedgeHidden && OtherPlayersOnMap.Count > 0)
             DrawOtherPlayersOnMap();
         if (activePlayerHeadOrBody != null && !isGeneratingMaze && !wedgeHidden)
@@ -8389,29 +8489,70 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         mac2DMapTex.Apply();
     }
 
-    // Multiplayer: each other player is a dot in their colour with a black ring.
+    // Multiplayer: each other player is the same arrow as yours, in their colour, with a black halo.
     void DrawOtherPlayersOnMap()
     {
         float z = mapZoom;
-        float rOuter = 3.6f * z, rInner = 2.6f * z;
-        Color32 ring = new Color32(0, 0, 0, 255);
-        foreach (var (pos, color) in OtherPlayersOnMap)
+        Color32 halo = new Color32(0, 0, 0, 255);
+        foreach (var (pos, yaw, color) in OtherPlayersOnMap)
         {
             float cx = mazeOffsetX + (7.5f + (pos.x / cellSize) * TILE_STRIDE) * z;
             float cy = mazeOffsetY + (7.5f + (-pos.z / cellSize) * TILE_STRIDE) * z;
-            int minX = Mathf.Max(0, Mathf.FloorToInt(cx - rOuter));
-            int maxX = Mathf.Min(fbWidth - 1, Mathf.CeilToInt(cx + rOuter));
-            int minY = Mathf.Max(TOP_BAR_HEIGHT, Mathf.FloorToInt(cy - rOuter));
-            int maxY = Mathf.Min(fbHeight - BOT_BAR_HEIGHT - 1, Mathf.CeilToInt(cy + rOuter));
-            for (int py = minY; py <= maxY; py++)
+            Vector2 center = new Vector2(cx, cy);
+            float rad = yaw * Mathf.Deg2Rad;
+            Vector2 fwd = new Vector2(Mathf.Sin(rad), -Mathf.Cos(rad));
+            Vector2 right = new Vector2(-fwd.y, fwd.x);
+            Vector2 tip       = center + fwd * 5.2f * z;
+            Vector2 leftWing  = center - fwd * 3.8f * z - right * 3.8f * z;
+            Vector2 rightWing = center - fwd * 3.8f * z + right * 3.8f * z;
+            Vector2 notch     = center - fwd * 1.5f * z;
+
+            int reach = Mathf.CeilToInt(7f * z);
+            int minX = Mathf.Max(0, Mathf.FloorToInt(cx) - reach);
+            int maxX = Mathf.Min(fbWidth - 1, Mathf.CeilToInt(cx) + reach);
+            int minY = Mathf.Max(TOP_BAR_HEIGHT, Mathf.FloorToInt(cy) - reach);
+            int maxY = Mathf.Min(fbHeight - BOT_BAR_HEIGHT - 1, Mathf.CeilToInt(cy) + reach);
+
+            for (int pass = 0; pass < 2; pass++) // 0: halo, 1: arrow
             {
-                for (int px = minX; px <= maxX; px++)
+                for (int py = minY; py <= maxY; py++)
                 {
-                    float dx = px + 0.5f - cx, dy = py + 0.5f - cy;
-                    float d2 = dx * dx + dy * dy;
-                    if (d2 > rOuter * rOuter) continue;
-                    fbColors[(fbHeight - 1 - py) * fbWidth + px] = d2 <= rInner * rInner ? color : ring;
+                    for (int px = minX; px <= maxX; px++)
+                    {
+                        Vector2 pt = new Vector2(px, py);
+                        if (!PointInTriangle(pt, tip, leftWing, notch) && !PointInTriangle(pt, tip, notch, rightWing)) continue;
+                        if (pass == 1) { fbColors[(fbHeight - 1 - py) * fbWidth + px] = color; continue; }
+                        for (int dy = -1; dy <= 1; dy++)
+                            for (int dx = -1; dx <= 1; dx++)
+                            {
+                                int hx = px + dx, hy = py + dy;
+                                if (hx >= 0 && hx < fbWidth && hy >= TOP_BAR_HEIGHT && hy < fbHeight - BOT_BAR_HEIGHT)
+                                    fbColors[(fbHeight - 1 - hy) * fbWidth + hx] = halo;
+                            }
+                    }
                 }
+            }
+        }
+    }
+
+    // Multiplayer race: the map's end box in the winner's colour (black outline).
+    void DrawRaceWinnerEndBox()
+    {
+        if (MazeData == null) return;
+        float z = mapZoom;
+        Color32 fill = raceWinnerColor.Value;
+        Color32 edge = new Color32(0, 0, 0, 255);
+        int x0 = Mathf.FloorToInt(mazeOffsetX + ((MazeData.EndPos.c - 1) * TILE_STRIDE + 3) * z);
+        int y0 = Mathf.FloorToInt(mazeOffsetY + ((MazeData.EndPos.r - 1) * TILE_STRIDE + 3) * z);
+        int size = Mathf.RoundToInt(10 * z);
+        for (int py = y0; py < y0 + size; py++)
+        {
+            if (py < TOP_BAR_HEIGHT || py >= fbHeight - BOT_BAR_HEIGHT) continue;
+            for (int px = x0; px < x0 + size; px++)
+            {
+                if (px < 0 || px >= fbWidth) continue;
+                bool border = py == y0 || py == y0 + size - 1 || px == x0 || px == x0 + size - 1;
+                fbColors[(fbHeight - 1 - py) * fbWidth + px] = border ? edge : fill;
             }
         }
     }
