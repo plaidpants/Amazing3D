@@ -9,6 +9,7 @@ using UnityEngine;
 public class A3DTrophyBoard : MonoBehaviour {
   public struct Row {
     public int place;      // 1-based
+    public string label;   // shown instead of "1st" etc. when set
     public Color color;
     public float seconds;
     public bool you;
@@ -52,11 +53,11 @@ public class A3DTrophyBoard : MonoBehaviour {
   }
 
   // rows empty = hidden
-  public void Show(List<Row> rows, Vector3 anchor) {
+  public void Show(List<Row> rows, Vector3 anchor, string title = "Trophies") {
     if (rows == null || rows.Count == 0) { if (gameObject.activeSelf) gameObject.SetActive(false); return; }
-    string key = "";
-    foreach (Row r in rows) key += r.place + ":" + r.seconds.ToString("F1") + ":" + ColorUtility.ToHtmlStringRGB(r.color) + (r.you ? "y" : "") + ";";
-    if (key != lastKey) { lastKey = key; Redraw(rows); }
+    string key = title + "|";
+    foreach (Row r in rows) key += r.label + r.place + ":" + r.seconds.ToString("F1") + ":" + ColorUtility.ToHtmlStringRGB(r.color) + (r.you ? "y" : "") + ";";
+    if (key != lastKey) { lastKey = key; Redraw(rows, title); }
     float hM = texH * MetresPerPixel;
     transform.position = anchor + Vector3.up * (0.2f + hM * 0.5f);
     if (!gameObject.activeSelf) gameObject.SetActive(true);
@@ -76,7 +77,7 @@ public class A3DTrophyBoard : MonoBehaviour {
 
   // ---------- drawing (y = 0 at the top) ----------
 
-  void Redraw(List<Row> rows) {
+  void Redraw(List<Row> rows, string title) {
     int h = TitleH + 4 + rows.Count * RowH + Pad;
     if (tex == null || texH != h) {
       if (tex != null) Destroy(tex);
@@ -93,7 +94,6 @@ public class A3DTrophyBoard : MonoBehaviour {
     // pinstripe title bar with "Trophies"
     for (int y = 4; y < TitleH - 2; y += 2) Fill(4, y, W - 8, 1, black);
     Fill(0, TitleH, W, 2, black);
-    string title = "Trophies";
     int tw = Measure(title);
     int tx = (W - tw) / 2;
     Fill(tx - 6, 3, tw + 12, TitleH - 4, white);
@@ -103,7 +103,7 @@ public class A3DTrophyBoard : MonoBehaviour {
       Row r = rows[i];
       int y = TitleH + 4 + i * RowH;
       int x = 10;
-      Text(x, y + 2, Ordinal(r.place), black);
+      Text(x, y + 2, r.label ?? Ordinal(r.place), black);
       x += 34;
       Fill(x, y + 3, 14, 12, black);
       Fill(x + 1, y + 4, 12, 10, r.color);

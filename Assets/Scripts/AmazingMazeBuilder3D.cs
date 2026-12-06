@@ -915,6 +915,16 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     public static Func<float, bool> NetFinishReport;
 
     private Color? raceWinnerColor;
+    private bool soloRecordActive;
+    private float soloRecordNew, soloRecordOld;
+
+    // Single player: this maze just beat the level's best time (the trophy board shows both).
+    public bool GetSoloRecord(out float newSeconds, out float oldSeconds)
+    {
+        newSeconds = soloRecordNew;
+        oldSeconds = soloRecordOld;
+        return soloRecordActive && !isGeneratingMaze;
+    }
     private bool raceCelebrating;
     private Material raceWinnerMaterial;
     private AudioClip finishChimeClip;
@@ -1102,6 +1112,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         showingSpacePage = false;
         showingArchitecturePage = false;
         raceCelebrating = false;
+        soloRecordActive = false;
         isShowingSolution = false;
         solutionTimerRemaining = 0f;
         activeSolutionNodes.Clear();
@@ -6013,6 +6024,9 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         mazeSolvedState = true;
         showVictoryPenguin = true;
         int lvl = customMazeActive ? CustomStatsIndex : Mathf.Clamp(skillLevel, 0, LastLevelIndex);
+        // single player trophy board: only when an existing best time for this level is beaten
+        float previousBest = levelBestTimes[lvl];
+        bool beatRecord = !solutionUsedThisMaze && previousBest > 0.01f && currentMazeElapsedSeconds > 0f && currentMazeElapsedSeconds < previousBest;
         if (!solutionUsedThisMaze)
         {
             levelSolveCounts[lvl]++;
@@ -6034,6 +6048,12 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         {
             UpdateBreadcrumbsAnd2DMap();
             return;
+        }
+        if (beatRecord)
+        {
+            soloRecordActive = true;
+            soloRecordNew = currentMazeElapsedSeconds;
+            soloRecordOld = previousBest;
         }
         PlayVictoryFanfareAndFireworks();
     }
