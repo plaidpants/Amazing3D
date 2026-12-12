@@ -76,6 +76,8 @@ Download the files from the [Releases](../../releases) page.
   endorsed by Steve Capps or Apple.
 - [Dither3D](https://github.com/runevision/Dither3D) by Rune Skovbo Johansen (MPL-2.0) for the
   dithered shading.
+- [Chicago Kare](https://github.com/KingDuane/Chicago-Kare) font by Duane King (MIT), a
+  reproduction of Susan Kare's 1984 Chicago.
 - [Mirror](https://github.com/MirrorNetworking/Mirror) networking (MIT).
 - Unity XR Interaction Toolkit samples (Unity Companion License).
 

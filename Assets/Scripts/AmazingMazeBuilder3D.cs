@@ -7077,7 +7077,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     {
         if (loadedChicagoFont == null)
         {
-            loadedChicagoFont = Resources.Load<Font>("Chicago");
+            loadedChicagoFont = Resources.Load<Font>("ChicagoKare");
             if (loadedChicagoFont == null)
             {
                 Font[] allFonts = Resources.FindObjectsOfTypeAll<Font>();
@@ -7131,7 +7131,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         }
     }
 
-    // Crisp 1-bit Chicago 12pt (exact bitmap rasterized from Chicago.ttf, see ChicagoBitmapFont12.cs).
+    // Crisp 1-bit Chicago 12pt (Chicago Kare bitmap glyphs, see ChicagoBitmapFont12.cs).
     // Matches the 2D HTML / Android ports; set false to fall back to the old runtime TTF atlas sampling.
     private static readonly bool USE_CHICAGO_BITMAP_12PT = true;
 

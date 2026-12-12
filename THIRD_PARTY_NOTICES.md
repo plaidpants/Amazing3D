@@ -27,6 +27,15 @@ the following third-party components, each under its own license.
   (https://unity.com/legal/licenses/unity-companion-license). These files may
   only be used with the Unity engine.
 
+## Chicago Kare font
+
+- Paths: `Assets/Resources/ChicagoKare.ttf`, and the glyph table in
+  `Assets/Scripts/ChicagoBitmapFont12.cs` made from it
+- Author: Duane King, https://github.com/KingDuane/Chicago-Kare
+- License: MIT (Copyright (c) 2024 Duane King), per the project's LICENSE file. The
+  font file's own metadata names the SIL Open Font License; either one allows this use.
+- A reproduction of the bitmap Chicago typeface that Susan Kare designed for Apple in 1984.
+
 ## Unity packages
 
 The packages in `Packages/manifest.json` come from Unity's package registry
