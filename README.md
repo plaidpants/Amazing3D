@@ -10,6 +10,9 @@ https://plaidpants.github.io/amazing/amazing_1984_macintosh_port.html
 
 <img width="2092" height="1084" alt="Amazing3D screenshot" src="https://github.com/user-attachments/assets/63d8f4bd-0511-42cc-b228-143736206ece" />
 
+Play the original here
+https://archive.org/details/amazing-mac-game
+
 ## Features
 
 - **24 levels.** They start with a small, flat maze and slowly add covered tunnels,
