@@ -700,6 +700,7 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         if (DesktopInput.KeyDown(KeyCode.N)) StartNewMazeWithPendingSkill();
         if ((DesktopInput.KeyDown(KeyCode.Return) || DesktopInput.KeyDown(KeyCode.KeypadEnter)) && IsNextLevelOffered()) StartNewMazeWithPendingSkill();
         if (DesktopInput.KeyDown(KeyCode.H)) ToggleSolutionDisplay();
+        if (DesktopInput.KeyDown(KeyCode.F1)) showDesktopHudMap = !showDesktopHudMap;
         if (DesktopInput.KeyDown(KeyCode.R) && mazeSolvedState) ReplayMaze();
         HandleCurvedSpaceHotkeys();
         if (activePlayerHeadOrBody == null) return;
@@ -8991,6 +8992,7 @@ public static class DesktopInput
             case KeyCode.X: return UnityEngine.InputSystem.Key.X;
             case KeyCode.Minus: return UnityEngine.InputSystem.Key.Minus;
             case KeyCode.Equals: return UnityEngine.InputSystem.Key.Equals;
+            case KeyCode.F1: return UnityEngine.InputSystem.Key.F1;
             default: return UnityEngine.InputSystem.Key.None;
         }
     }

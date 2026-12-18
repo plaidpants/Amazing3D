@@ -698,6 +698,7 @@ public class A3DNetSession : MonoBehaviour {
   GUIStyle statusStyle;
   void OnGUI() {
     if (UnityEngine.XR.XRSettings.isDeviceActive) return; // desktop window only
+    if (Builder != null && !Builder.showDesktopHudMap) return;
     if (statusStyle == null) {
       statusStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold };
       statusStyle.normal.textColor = Color.white;
