@@ -6,6 +6,7 @@ Shader "Custom/MacUnlitTexture"
         _Color ("Color", Color) = (1,1,1,1)
         // Curved space: 0 = never bent (wrist map, panels); the checkerboard ground sets 1.
         _A3DCurveAmount ("Curve Amount", Float) = 0
+        _AlphaCutoff ("Alpha Cutoff", Float) = 0
     }
     SubShader
     {
@@ -28,6 +29,7 @@ Shader "Custom/MacUnlitTexture"
             {
                 float4 vertex : POSITION;
                 float2 uv : TEXCOORD0;
+                fixed4 color : COLOR;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -35,6 +37,7 @@ Shader "Custom/MacUnlitTexture"
             {
                 float4 pos : SV_POSITION;
                 float2 uv : TEXCOORD0;
+                fixed4 color : COLOR;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -42,6 +45,7 @@ Shader "Custom/MacUnlitTexture"
             float4 _MainTex_ST;
             fixed4 _Color;
             float _A3DCurveAmount;
+            float _AlphaCutoff;
 
             v2f vert(appdata v)
             {
@@ -51,12 +55,14 @@ Shader "Custom/MacUnlitTexture"
                 v.vertex.xyz = A3D_CurveObjectVertex(v.vertex.xyz, _A3DCurveAmount);
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+                o.color = v.color;
                 return o;
             }
 
             fixed4 frag(v2f i) : SV_Target
             {
-                fixed4 col = tex2D(_MainTex, i.uv) * _Color;
+                fixed4 col = tex2D(_MainTex, i.uv) * _Color * i.color;
+                if (_AlphaCutoff > 0.0) clip(col.a - _AlphaCutoff);
                 return fixed4(col.rgb, 1.0);
             }
             ENDCG

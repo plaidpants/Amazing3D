@@ -2321,10 +2321,12 @@ public class AmazingMazeBuilder3D : MonoBehaviour
             teleportReticleObj.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
             teleportReticleObj.transform.localScale = new Vector3(0.75f, 0.75f, 1f);
 
-            Shader transShader = Shader.Find("Unlit/Transparent");
-            if (transShader == null) transShader = Shader.Find("Sprites/Default");
+            Material reticleMat = new Material(FindPureUnlitTextureShader());
+            reticleMat.SetFloat("_A3DCurveAmount", 1f);
+            reticleMat.SetFloat("_AlphaCutoff", 0.5f);
+            reticleMat.renderQueue = 3500;
             teleportReticleRenderer = teleportReticleObj.GetComponent<Renderer>();
-            teleportReticleRenderer.sharedMaterial = new Material(transShader);
+            teleportReticleRenderer.sharedMaterial = reticleMat;
             teleportReticleObj.SetActive(false);
         }
     }
@@ -2366,8 +2368,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                         pendingTeleportWorldHit = hitPos;
 
                         SetTeleportRayVisualColor(rayInteractor.gameObject, true);
-                        teleportReticleObj.transform.position = new Vector3(hitPos.x, hitPos.y + 0.025f, hitPos.z);
-                        teleportReticleObj.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+                        teleportReticleObj.transform.position = hitPos + hitNormal * 0.06f;
+                        teleportReticleObj.transform.rotation = Quaternion.LookRotation(-hitNormal, Mathf.Abs(hitNormal.y) > 0.9f ? Vector3.forward : Vector3.up);
                         teleportReticleRenderer.sharedMaterial.mainTexture = validTargetTex;
                         showReticleThisFrame = true;
                     }
@@ -2376,8 +2378,8 @@ public class AmazingMazeBuilder3D : MonoBehaviour
                         hasValidPendingTeleportHit = false;
 
                         SetTeleportRayVisualColor(rayInteractor.gameObject, false);
-                        teleportReticleObj.transform.position = hitPos + hitNormal * 0.03f;
-                        teleportReticleObj.transform.rotation = Quaternion.LookRotation(-hitNormal);
+                        teleportReticleObj.transform.position = hitPos + hitNormal * 0.06f;
+                        teleportReticleObj.transform.rotation = Quaternion.LookRotation(-hitNormal, Mathf.Abs(hitNormal.y) > 0.9f ? Vector3.forward : Vector3.up);
                         teleportReticleRenderer.sharedMaterial.mainTexture = invalidXTex;
                         showReticleThisFrame = true;
                     }
@@ -2504,6 +2506,13 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         LineRenderer lr = rayObj.GetComponent<LineRenderer>();
         if (lr != null)
         {
+            if (lr.sharedMaterial == null || lr.sharedMaterial.shader == null || lr.sharedMaterial.shader.name != "Custom/MacUnlitTexture")
+            {
+                Material rayMat = new Material(FindPureUnlitTextureShader());
+                rayMat.SetFloat("_A3DCurveAmount", 1f);
+                rayMat.renderQueue = 3500;
+                lr.sharedMaterial = rayMat;
+            }
             lr.colorGradient = activeGrad;
         }
     }
@@ -8749,10 +8758,19 @@ public class AmazingMazeBuilder3D : MonoBehaviour
         playerObject.AddComponent<SimpleDesktopMazeWalker>().Init(this, cc, cam != null ? cam.transform : null);
     }
 
+    float GetDesktopHudMapScale()
+    {
+        if (mac2DMapTex == null || mac2DMapTex.width <= 0 || mac2DMapTex.height <= 0)
+            return Mathf.Max(1f, hudMapScale);
+        float maxFit = Mathf.Min((Screen.width * 0.45f) / mac2DMapTex.width, (Screen.height * 0.58f) / mac2DMapTex.height);
+        return Mathf.Max(1, Mathf.FloorToInt(maxFit * hudMapScale));
+    }
+
     // The on-screen map in GUI coordinates (top-left origin)
     Rect GetDesktopHudMapRect()
     {
-        return new Rect(12, 12, mac2DMapTex.width * hudMapScale, mac2DMapTex.height * hudMapScale);
+        float s = GetDesktopHudMapScale();
+        return new Rect(12, 12, mac2DMapTex.width * s, mac2DMapTex.height * s);
     }
 
     // Is the mouse over the on-screen map? Clicks there press map buttons and must not grab the mouse for looking.
@@ -8767,14 +8785,15 @@ public class AmazingMazeBuilder3D : MonoBehaviour
     {
         if (showDesktopHudMap && mac2DMapTex != null)
         {
+            float s = GetDesktopHudMapScale();
             Rect mapRect = GetDesktopHudMapRect();
             GUI.DrawTexture(mapRect, mac2DMapTex);
 
             Event ev = Event.current;
             if (ev != null && ev.type == EventType.MouseDown && ev.button == 0 && mapRect.Contains(ev.mousePosition))
             {
-                int fbX = Mathf.Clamp(Mathf.FloorToInt((ev.mousePosition.x - mapRect.x) / hudMapScale), 0, fbWidth - 1);
-                int fbY = Mathf.Clamp(Mathf.FloorToInt((ev.mousePosition.y - mapRect.y) / hudMapScale), 0, fbHeight - 1);
+                int fbX = Mathf.Clamp(Mathf.FloorToInt((ev.mousePosition.x - mapRect.x) / s), 0, fbWidth - 1);
+                int fbY = Mathf.Clamp(Mathf.FloorToInt((ev.mousePosition.y - mapRect.y) / s), 0, fbHeight - 1);
                 int hitBtn = HitTestWristButton(fbX, fbY);
                 if (hitBtn != -1)
                 {

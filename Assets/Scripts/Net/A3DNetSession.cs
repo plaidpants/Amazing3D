@@ -218,6 +218,14 @@ public class A3DNetSession : MonoBehaviour {
 
   // ---- find-or-host ----
 
+  // (2026-12-18, from RocksRocketsAndRayguns) back from sleep we know the session is still out
+  // there, so listen 6 s longer before hosting a separate one: a headset's Wi-Fi can take a few
+  // seconds to settle after waking (seen there: the search missed the host and a second session
+  // started). It still joins as soon as it hears the host.
+  float searchExtra;
+  const float WakeExtra = 6f;
+  float resumedAt = -100f;
+
   void StartLocal() {
     EnsureNetwork();
     CancelInvoke();
@@ -232,8 +240,9 @@ public class A3DNetSession : MonoBehaviour {
     }
     // wait so we hear any host already out there; the random part keeps two devices
     // started together from both becoming host
-    Invoke(nameof(Decide), 2f + Random.Range(0f, 3f));
-    Debug.Log("[A3DNetSession] searching the local network");
+    Invoke(nameof(Decide), 2f + Random.Range(0f, 3f) + searchExtra);
+    Debug.Log("[A3DNetSession] searching the local network" + (searchExtra > 0f ? " (a little longer: just woke up)" : ""));
+    searchExtra = 0f;
   }
 
   void OnServerFound(ServerResponse r) {
@@ -326,6 +335,22 @@ public class A3DNetSession : MonoBehaviour {
   string lastOnce;
   void LogOnce(string m) { if (m != lastOnce) { lastOnce = m; Debug.Log(m); } }
 
+  // (2026-12-18, from RocksRocketsAndRayguns) when we first decided another lone host should join
+  // us. If it still hasn't after StayLimit seconds, it can't reach us (typically a Windows
+  // firewall Block rule for this program, which beats the Allow ticks), so we join it instead:
+  // one session beats two.
+  readonly Dictionary<long, float> waitingFor = new Dictionary<long, float>();
+  const float StayLimit = 20f;
+
+  bool KeepWaiting(ServerResponse r, string why) {
+    if (!waitingFor.TryGetValue(r.serverId, out float since)) waitingFor[r.serverId] = since = Time.unscaledTime;
+    if (Time.unscaledTime - since < StayLimit) { LogOnce(why); return true; }
+    Debug.LogWarning("[A3DNetSession] the other lone host (" + r.uri + ") hasn't joined us in " + StayLimit + " s: it probably can't reach this machine " +
+                     "(check the firewall lets Unity / Amazing in on this network, and has no Block rule for it). Joining it instead.");
+    waitingFor.Remove(r.serverId);
+    return false;
+  }
+
   void OnOtherHostFound(ServerResponse r) {
     if (state != State.Host || r.serverId == discovery.ServerId) return; // ourselves
     if (NetworkServer.connections.Count > 1) return; // someone joined us: stay host
@@ -335,11 +360,11 @@ public class A3DNetSession : MonoBehaviour {
     if (theirs > 1) {
       Debug.Log("[A3DNetSession] another host with " + theirs + " players is running (" + r.uri + "): joining it");
     } else if (mePc != themPc) {
-      if (mePc) { LogOnce("[A3DNetSession] another lone host (a headset, " + r.uri + "): staying host, it joins us (the PC hosts)"); return; }
-      Debug.Log("[A3DNetSession] another lone host is running on a PC (" + r.uri + "): joining it");
+      if (mePc && KeepWaiting(r, "[A3DNetSession] another lone host (a headset, " + r.uri + "): staying host, it joins us (the PC hosts)")) return;
+      if (!mePc) Debug.Log("[A3DNetSession] another lone host is running on a PC (" + r.uri + "): joining it");
     } else {
-      if (discovery.ServerId < r.serverId) { LogOnce("[A3DNetSession] another lone host (" + r.uri + "): staying host, it joins us"); return; }
-      Debug.Log("[A3DNetSession] another lone host is running (" + r.uri + "): joining it instead");
+      if (discovery.ServerId < r.serverId && KeepWaiting(r, "[A3DNetSession] another lone host (" + r.uri + "): staying host, it joins us")) return;
+      if (discovery.ServerId >= r.serverId) Debug.Log("[A3DNetSession] another lone host is running (" + r.uri + "): joining it instead");
     }
     CancelInvoke();
     hostProbe.StopDiscovery();
@@ -369,6 +394,7 @@ public class A3DNetSession : MonoBehaviour {
   public void OnClientConnectionLost() {
     if (state != State.Client) return;
     Debug.Log("[A3DNetSession] lost the host: searching again");
+    if (Time.realtimeSinceStartup - resumedAt < 10f) searchExtra = WakeExtra; // timed out while asleep
     ReleaseHold();
     SetState(State.Searching);
     Invoke(nameof(StartLocal), .3f + Random.Range(0f, 1.5f));
@@ -615,6 +641,7 @@ public class A3DNetSession : MonoBehaviour {
       HandOver();
       return;
     }
+    resumedAt = Time.realtimeSinceStartup;
     if (!handedOver) {
       if (state == State.Host) Readvertise(); // a host that slept alone kept a stale discovery socket
       return;
@@ -622,6 +649,7 @@ public class A3DNetSession : MonoBehaviour {
     handedOver = false;
     if (!On) { SetState(State.Off); return; }
     Debug.Log("[A3DNetSession] back after handing over: looking for the session");
+    searchExtra = WakeExtra;
     StartLocal();
   }
 
